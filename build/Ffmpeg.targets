@@ -23,8 +23,8 @@
     <CordFfmpegUrl>https://github.com/BtbN/FFmpeg-Builds/releases/download/$(CordFfmpegRelease)/$(CordFfmpegName).$(CordFfmpegExtension)</CordFfmpegUrl>
     <CordFfmpegCache>$([System.IO.Path]::Combine($([System.Environment]::GetFolderPath(SpecialFolder.LocalApplicationData)), 'Cord', 'build-cache'))</CordFfmpegCache>
     <CordFfmpegRoot>$(CordFfmpegCache)/$(CordFfmpegName)</CordFfmpegRoot>
-    <CordFfmpegLibraries Condition="'$(CordFfmpegPlatform)' == 'win64'">$(CordFfmpegRoot)/bin/*.dll</CordFfmpegLibraries>
-    <CordFfmpegLibraries Condition="'$(CordFfmpegPlatform)' == 'linux64'">$(CordFfmpegRoot)/lib/*.so*</CordFfmpegLibraries>
+    <CordFfmpegLibraries Condition="'$(CordFfmpegPlatform)' == 'win64'">$(CordFfmpegRoot)/bin/avcodec-*.dll;$(CordFfmpegRoot)/bin/avformat-*.dll;$(CordFfmpegRoot)/bin/avutil-*.dll;$(CordFfmpegRoot)/bin/swresample-*.dll</CordFfmpegLibraries>
+    <CordFfmpegLibraries Condition="'$(CordFfmpegPlatform)' == 'linux64'">$(CordFfmpegRoot)/lib/libavcodec.so*;$(CordFfmpegRoot)/lib/libavformat.so*;$(CordFfmpegRoot)/lib/libavutil.so*;$(CordFfmpegRoot)/lib/libswresample.so*</CordFfmpegLibraries>
   </PropertyGroup>
 
   <UsingTask TaskName="CordFetchArchive" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
@@ -112,8 +112,8 @@
 
     <ItemGroup>
       <_CordFfmpegFile Include="$(CordFfmpegLibraries)" />
-      <None Include="@(_CordFfmpegFile)" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
-      <None Include="$(CordFfmpegRoot)/LICENSE.txt" Link="ffmpeg-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" Condition="Exists('$(CordFfmpegRoot)/LICENSE.txt')" />
+      <None Include="@(_CordFfmpegFile)" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" Visible="false" />
+      <None Include="$(CordFfmpegRoot)/LICENSE.txt" Link="ffmpeg-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" Visible="false" Condition="Exists('$(CordFfmpegRoot)/LICENSE.txt')" />
     </ItemGroup>
   </Target>
 </Project>

@@ -7,8 +7,8 @@ public sealed class AppVersionTests
     [Fact]
     public void CurrentVersionIsPreOneAndFormattedCorrectly()
     {
-        Assert.Equal("0.1.9", AppVersion.Current);
-        Assert.Equal("v0.1.9", AppVersion.Display);
+        Assert.Equal("0.1.10", AppVersion.Current);
+        Assert.Equal("v0.1.10", AppVersion.Display);
         Assert.True(Version.TryParse(AppVersion.Current, out var parsed));
         Assert.Equal(0, parsed.Major);
     }
@@ -16,7 +16,7 @@ public sealed class AppVersionTests
     [Fact]
     public void ChangelogMatchesCurrentVersionAndHasValidEntries()
     {
-        Assert.Equal(10, AppChangelog.Entries.Count);
+        Assert.Equal(11, AppChangelog.Entries.Count);
         Assert.Equal(AppVersion.Display, AppChangelog.Entries[0].Version);
         Assert.Equal(AppChangelog.Entries.Count, AppChangelog.Entries.Select(e => e.Version).Distinct(StringComparer.Ordinal).Count());
         foreach (var entry in AppChangelog.Entries)

@@ -109,6 +109,26 @@ internal static class Program
 
         shell.AudioPadStopRequested += () => _ = audioStream?.StopAsync();
 
+        services.WebShare.SetLocalSessionEvictor(async _ =>
+        {
+            var evicted = false;
+            var activeVideo = stream;
+            if (activeVideo is { State: StreamState.Connecting or StreamState.Streaming, IsStopping: false })
+            {
+                await activeVideo.StopAsync();
+                evicted = true;
+            }
+
+            var activeAudio = audioStream;
+            if (activeAudio is { State: StreamState.Connecting or StreamState.Streaming, IsStopping: false })
+            {
+                await activeAudio.StopAsync();
+                evicted = true;
+            }
+
+            return evicted;
+        });
+
         void SampleAndSendInput(StreamController activeStream)
         {
             if (ImGui.GetIO().WantCaptureKeyboard)
@@ -327,6 +347,15 @@ internal static class Program
                         : null,
                 pollAudio ? 2u : 4u);
 
+            if (host.D3D11 is { IsDeviceLost: true })
+            {
+                if (stream is not null)
+                    _ = stream.StopAsync();
+                if (screenshotPath is null && !host.IsWindowHidden)
+                    ShowDeviceLostDialog(host.Window);
+                running = false;
+            }
+
             if (capture)
                 running = false;
         }
@@ -359,5 +388,14 @@ internal static class Program
             RightX = local.RightX != 0 ? local.RightX : remote.RightX,
             RightY = local.RightY != 0 ? local.RightY : remote.RightY,
         };
+    }
+
+    private static unsafe void ShowDeviceLostDialog(SDLWindowPtr window)
+    {
+        fixed (byte* title = "Cord"u8)
+        fixed (byte* message = "The graphics driver reset (TDR). Cord will close so you can reopen it cleanly."u8)
+        {
+            _ = SDL.ShowSimpleMessageBox((uint)SDLMessageBoxFlags.Warning, title, message, window);
+        }
     }
 }

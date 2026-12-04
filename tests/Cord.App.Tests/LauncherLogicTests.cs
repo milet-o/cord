@@ -197,6 +197,35 @@ public sealed class LauncherLogicTests : IDisposable
         Assert.Equal(Hexa.NET.SDL3.SDLScancode.P, resolved["PS"]);
         Assert.Equal(short.MaxValue, Input.KeyboardInput.FloatToAxis(2.5f));
         Assert.Equal(short.MinValue, Input.KeyboardInput.FloatToAxis(-2.5f));
+
+        var gtaResolved = Input.KeyboardInput.ResolveBindings(Input.KeyboardInput.GtaVPreset);
+        Assert.Equal(Hexa.NET.SDL3.SDLScancode.Space, gtaResolved["Cross"]);
+        Assert.Equal(Hexa.NET.SDL3.SDLScancode.Lshift, gtaResolved["Square"]);
+        Assert.Equal(Hexa.NET.SDL3.SDLScancode.F, gtaResolved["Triangle"]);
+        Assert.Equal(Hexa.NET.SDL3.SDLScancode.R, gtaResolved["Circle"]);
+        Assert.Equal(Hexa.NET.SDL3.SDLScancode.Tab, gtaResolved["L1"]);
+        Assert.Equal(Hexa.NET.SDL3.SDLScancode.M, gtaResolved["Options"]);
+
+        Assert.Equal(0f, Input.KeyboardInput.ApplyMouseDeadzoneLift(0.01f));
+        Assert.True(Input.KeyboardInput.ApplyMouseDeadzoneLift(0.05f) >= 0.18f);
+        Assert.True(Input.KeyboardInput.ApplyMouseDeadzoneLift(-0.05f) <= -0.18f);
+
+        var (rx, ry) = Input.KeyboardInput.ApplyRadialMouseDeadzoneLift(0.06f, 0.06f);
+        Assert.True(rx > 0.12f && ry > 0.12f);
+        Assert.InRange(MathF.Abs(rx - ry), 0f, 0.001f);
+        Assert.Equal((0f, 0f), Input.KeyboardInput.ApplyRadialMouseDeadzoneLift(0.005f, 0.005f));
+    }
+
+    [Fact]
+    public void PooledFrameQueue_ReportsOverflowAndClearsPendingFrames()
+    {
+        using var queue = new Streaming.PooledFrameQueue(capacity: 2);
+        Assert.True(queue.EnqueueCopy([1, 2, 3], null));
+        Assert.True(queue.EnqueueCopy([4, 5, 6], null));
+        Assert.False(queue.EnqueueCopy([7, 8, 9], null));
+
+        queue.Clear();
+        Assert.False(queue.TryDequeue(out _));
     }
 
     private ConsoleEntry Entry(ConsoleState state) =>

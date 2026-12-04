@@ -240,7 +240,7 @@ internal sealed unsafe class SdlHost : IDisposable
             D3D11.Present(_vsync);
             D3D11.WaitForNextFrame(pollInputDuringWait, onInputSlice, inputSliceMs);
             if (!_vsync)
-                _limiter.Wait(FrameLimiter.MinimumFrameNanoseconds(RefreshRate, vsync: false));
+                _limiter.Wait(FrameLimiter.MinimumFrameNanoseconds(RefreshRate, vsync: true));
         }
         else
         {

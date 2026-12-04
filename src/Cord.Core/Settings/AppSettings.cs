@@ -107,6 +107,14 @@ public sealed record AppSettings
 
     public float Sharpness { get; init; } = 0.35f;
 
+    public bool GpuBoostEnabled { get; init; }
+
+    public float Deband { get; init; } = 0.25f;
+
+    public float Contrast { get; init; } = 0.15f;
+
+    public float Vibrance { get; init; } = 0.20f;
+
     public bool Fullscreen { get; init; }
 
     /// <summary>Upper bound of the loss ratio reported to the console (docs/protocol/14-congestion.md).</summary>

@@ -198,15 +198,16 @@ internal sealed unsafe class VideoPresenter : IVideoFrameSink, IDisposable
         long decodedTs,
         bool shouldReportLatency)
     {
+        var computeCadence = settings.FrameGen != FrameGenMode.Off;
         var ingested = false;
         if (gpuFrame is not null)
         {
             using (gpuFrame)
-                ingested = _frameGenerator!.IngestGpuFrame(gpuFrame);
+                ingested = _frameGenerator!.IngestGpuFrame(gpuFrame, computeCadence);
         }
         else if (frame is not null)
         {
-            ingested = _frameGenerator!.IngestCpuPlanes(frame.Width, frame.Height, frame.Format, frame.AsVideoPlanes());
+            ingested = _frameGenerator!.IngestCpuPlanes(frame.Width, frame.Height, frame.Format, frame.AsVideoPlanes(), computeCadence);
             lock (_lock)
                 _spare ??= frame;
         }
@@ -214,23 +215,40 @@ internal sealed unsafe class VideoPresenter : IVideoFrameSink, IDisposable
         if (!_frameGenerator!.HasFrame)
             return;
 
-        var nowMs = Stopwatch.GetTimestamp() * 1000.0 / Stopwatch.Frequency;
-        var isFreshUnique = false;
-        if (ingested)
+        var pacing = new FramePacingDecision(false, false, 0f, false);
+        if (computeCadence)
+        {
+            var nowMs = Stopwatch.GetTimestamp() * 1000.0 / Stopwatch.Frequency;
+            var isFreshUnique = false;
+            if (ingested)
+            {
+                FramesPresented++;
+                var mad = _frameGenerator.TryReadLatestMad(out var readMad) ? readMad : 0.01f;
+                var needFlow = _pacer.OnNewSourceFrame(mad, nowMs, settings.FrameGen, out var sceneCut);
+                isFreshUnique = !sceneCut && !_pacer.IsStaticScene && mad > FramePacer.DuplicateMadThreshold;
+                if (sceneCut || _pacer.IsStaticScene)
+                    _frameGenerator.ResetTemporalFlow();
+                if (needFlow)
+                    _frameGenerator.ComputeOpticalFlow();
+            }
+
+            var refreshHz = _host.RefreshRate > 0 ? _host.RefreshRate : 60f;
+            pacing = _pacer.EvaluateRenderTick(settings.FrameGen, refreshHz, nowMs, isFreshUnique);
+        }
+        else if (ingested)
         {
             FramesPresented++;
-            var mad = _frameGenerator.TryReadLatestMad(out var readMad) ? readMad : 0.01f;
-            var needFlow = _pacer.OnNewSourceFrame(mad, nowMs, settings.FrameGen, out var sceneCut);
-            isFreshUnique = !sceneCut && !_pacer.IsStaticScene && mad > FramePacer.DuplicateMadThreshold;
-            if (sceneCut || _pacer.IsStaticScene)
-                _frameGenerator.ResetTemporalFlow();
-            if (needFlow)
-                _frameGenerator.ComputeOpticalFlow();
         }
 
-        var refreshHz = _host.RefreshRate > 0 ? _host.RefreshRate : 60f;
-        var pacing = _pacer.EvaluateRenderTick(settings.FrameGen, refreshHz, nowMs, isFreshUnique);
-        _frameGenerator.Draw(outputWidth, outputHeight, pacing, settings.FrameGen, settings.Sharpness);
+        _frameGenerator.Draw(
+            outputWidth,
+            outputHeight,
+            pacing,
+            settings.FrameGen,
+            settings.Sharpness,
+            settings.GpuBoostEnabled ? settings.Deband : 0f,
+            settings.GpuBoostEnabled ? settings.Contrast : 0f,
+            settings.GpuBoostEnabled ? settings.Vibrance : 0f);
 
         if (shouldReportLatency && latencyTracker is not null)
             latencyTracker.RecordFrame(enqueuedTs, decodeStartTs, decodedTs, Stopwatch.GetTimestamp());

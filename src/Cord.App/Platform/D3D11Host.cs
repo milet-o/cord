@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Hexa.NET.SDL3;
+using SharpGen.Runtime;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
@@ -59,6 +60,8 @@ internal sealed unsafe partial class D3D11Host : IDisposable
     public nint ContextPointer => _context.NativePointer;
 
     public bool AllowTearingSupported => _allowTearingSupported;
+
+    public bool IsDeviceLost { get; private set; }
 
     public int Width => _width;
 
@@ -160,11 +163,9 @@ internal sealed unsafe partial class D3D11Host : IDisposable
 
     public void Resize(int width, int height)
     {
-        if (_disposed)
+        if (_disposed || IsDeviceLost || width <= 0 || height <= 0)
             return;
 
-        width = Math.Max(1, width);
-        height = Math.Max(1, height);
         if (width == _width && height == _height)
             return;
 
@@ -181,13 +182,19 @@ internal sealed unsafe partial class D3D11Host : IDisposable
         {
             _width = width;
             _height = height;
+            CreateRenderTarget();
         }
-
-        CreateRenderTarget();
+        else
+        {
+            CheckDeviceLost(hr);
+        }
     }
 
     public void BeginFrame(Color4 clearColor)
     {
+        if (_disposed || IsDeviceLost)
+            return;
+
         if (_backBufferRtv is null)
             CreateRenderTarget();
         if (_backBufferRtv is null)
@@ -200,19 +207,23 @@ internal sealed unsafe partial class D3D11Host : IDisposable
 
     public void BindBackBuffer()
     {
+        if (_disposed || IsDeviceLost)
+            return;
+
         if (_backBufferRtv is not null)
             _context.OMSetRenderTargets(_backBufferRtv, null);
     }
 
     public void Present(bool vsync)
     {
-        if (_disposed)
+        if (_disposed || IsDeviceLost)
             return;
 
-        if (vsync)
-            _swapChain1.Present(1, PresentFlags.None);
-        else
-            _swapChain1.Present(0, _allowTearingSupported ? PresentFlags.AllowTearing : PresentFlags.None);
+        var hr = vsync
+            ? _swapChain1.Present(1, PresentFlags.None)
+            : _swapChain1.Present(0, _allowTearingSupported ? PresentFlags.AllowTearing : PresentFlags.None);
+        if (hr.Failure)
+            CheckDeviceLost(hr);
     }
 
     /// <summary>
@@ -221,7 +232,7 @@ internal sealed unsafe partial class D3D11Host : IDisposable
     /// </summary>
     public void WaitForNextFrame(bool pollInputDuringWait, Action? onInputSlice, uint sliceMs = InputSliceMs)
     {
-        if (_waitableObject == 0 || !OperatingSystem.IsWindows())
+        if (_disposed || IsDeviceLost || _waitableObject == 0 || !OperatingSystem.IsWindows())
             return;
 
         if (!pollInputDuringWait || onInputSlice is null)
@@ -331,8 +342,27 @@ internal sealed unsafe partial class D3D11Host : IDisposable
 
     private void CreateRenderTarget()
     {
-        using var backBuffer = _swapChain1.GetBuffer<ID3D11Texture2D>(0);
-        _backBufferRtv = _device.CreateRenderTargetView(backBuffer);
+        try
+        {
+            using var backBuffer = _swapChain1.GetBuffer<ID3D11Texture2D>(0);
+            _backBufferRtv = _device.CreateRenderTargetView(backBuffer);
+        }
+        catch (SharpGenException ex)
+        {
+            _backBufferRtv = null;
+            CheckDeviceLost(ex.ResultCode);
+        }
+    }
+
+    private void CheckDeviceLost(Result hr)
+    {
+        if (hr == Vortice.DXGI.ResultCode.DeviceRemoved
+            || hr == Vortice.DXGI.ResultCode.DeviceReset
+            || hr == Vortice.DXGI.ResultCode.DeviceHung
+            || _device.DeviceRemovedReason.Failure)
+        {
+            IsDeviceLost = true;
+        }
     }
 
     [LibraryImport("kernel32.dll", SetLastError = false)]

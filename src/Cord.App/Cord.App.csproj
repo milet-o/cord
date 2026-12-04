@@ -6,6 +6,7 @@
     <AssemblyName>Cord</AssemblyName>
     <RootNamespace>Cord.App</RootNamespace>
     <ApplicationIcon>Assets/Icons/cord.ico</ApplicationIcon>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
   </PropertyGroup>
 
   <ItemGroup>

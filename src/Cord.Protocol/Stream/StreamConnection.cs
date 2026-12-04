@@ -25,7 +25,7 @@ public sealed class StreamConnection : ITakionHandler, IVideoReceiverSink, IAudi
     private const int CorruptKeyframeCooldownMs = 350;
     private static readonly TimeSpan ExpectTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(1);
-    private static readonly TimeSpan PeriodicKeyFrameInterval = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan PeriodicKeyFrameInterval = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan CongestionInterval = TimeSpan.FromMilliseconds(200);
     private static readonly TimeSpan DisconnectAckTimeout = TimeSpan.FromMilliseconds(500);
 

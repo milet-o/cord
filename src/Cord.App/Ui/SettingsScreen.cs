@@ -146,6 +146,17 @@ internal sealed class SettingsScreen
         changed |= Widgets.Toggle("Automatic bitrate", "Picks a bitrate that suits the resolution.", ref automatic);
         if (!automatic)
         {
+            foreach (var quickMbps in new[] { 15, 30, 50, 80 })
+            {
+                if (quickMbps > 15)
+                    ImGui.SameLine();
+                if (Widgets.Button($"{quickMbps} Mbps", mbps == quickMbps ? ButtonKind.Primary : ButtonKind.Secondary))
+                {
+                    mbps = quickMbps;
+                    changed = true;
+                }
+            }
+
             ImGui.SetNextItemWidth(Widgets.Fill);
             changed |= ImGui.SliderInt("##bitrate", ref mbps, 2, 100, "%d Mbps");
         }
@@ -167,6 +178,10 @@ internal sealed class SettingsScreen
         var lowLatency = settings.LowLatencyMode;
         var fgIndex = (int)settings.FrameGen;
         var sharpPercent = (int)MathF.Round(Math.Clamp(settings.Sharpness, 0f, 1f) * 100);
+        var gpuBoost = settings.GpuBoostEnabled;
+        var debandPercent = (int)MathF.Round(Math.Clamp(settings.Deband, 0f, 1f) * 100);
+        var contrastPercent = (int)MathF.Round(Math.Clamp(settings.Contrast, 0f, 1f) * 100);
+        var vibrancePercent = (int)MathF.Round(Math.Clamp(settings.Vibrance, 0f, 1f) * 100);
         var hardware = settings.HardwareDecoding;
         var miniHud = settings.ShowMiniHud;
         var minimizeToTray = settings.MinimizeToTray;
@@ -193,9 +208,66 @@ internal sealed class SettingsScreen
         if (fgIndex != (int)FrameGenMode.Off && !vsync)
             Widgets.Text("Warning: Frame Generation works much smoother with VSync enabled.", Theme.SmallSize, Theme.Warning);
 
+        Widgets.Space(4);
+        changed |= Widgets.Toggle("GPU Boost (Debanding, Contrast, Vibrance)", "Improves dark gradients and color punch using D3D11 shaders.", ref gpuBoost);
+        if (Widgets.Button("Off##boost", !gpuBoost && sharpPercent == 0 ? ButtonKind.Primary : ButtonKind.Secondary))
+        {
+            gpuBoost = false;
+            sharpPercent = 0;
+            changed = true;
+        }
+
+        ImGui.SameLine();
+        if (Widgets.Button("Soft##boost", gpuBoost && sharpPercent == 35 && debandPercent == 15 ? ButtonKind.Primary : ButtonKind.Secondary))
+        {
+            gpuBoost = true;
+            sharpPercent = 35;
+            debandPercent = 15;
+            contrastPercent = 8;
+            vibrancePercent = 12;
+            changed = true;
+        }
+
+        ImGui.SameLine();
+        if (Widgets.Button("Balanced##boost", gpuBoost && sharpPercent == 65 && debandPercent == 25 ? ButtonKind.Primary : ButtonKind.Secondary))
+        {
+            gpuBoost = true;
+            sharpPercent = 65;
+            debandPercent = 25;
+            contrastPercent = 15;
+            vibrancePercent = 20;
+            changed = true;
+        }
+
+        ImGui.SameLine();
+        if (Widgets.Button("Max##boost", gpuBoost && sharpPercent == 100 && debandPercent == 40 ? ButtonKind.Primary : ButtonKind.Secondary))
+        {
+            gpuBoost = true;
+            sharpPercent = 100;
+            debandPercent = 40;
+            contrastPercent = 25;
+            vibrancePercent = 32;
+            changed = true;
+        }
+
         Label($"Sharpening (AMD CAS, {sharpPercent.ToString(CultureInfo.InvariantCulture)}%)");
         ImGui.SetNextItemWidth(Widgets.Fill);
         changed |= ImGui.SliderInt("##sharpness", ref sharpPercent, 0, 100, "%d%%");
+
+        if (gpuBoost)
+        {
+            Label($"Debanding ({debandPercent.ToString(CultureInfo.InvariantCulture)}%)");
+            ImGui.SetNextItemWidth(Widgets.Fill);
+            changed |= ImGui.SliderInt("##deband", ref debandPercent, 0, 100, "%d%%");
+
+            Label($"Contrast ({contrastPercent.ToString(CultureInfo.InvariantCulture)}%)");
+            ImGui.SetNextItemWidth(Widgets.Fill);
+            changed |= ImGui.SliderInt("##contrast", ref contrastPercent, 0, 100, "%d%%");
+
+            Label($"Vibrance ({vibrancePercent.ToString(CultureInfo.InvariantCulture)}%)");
+            ImGui.SetNextItemWidth(Widgets.Fill);
+            changed |= ImGui.SliderInt("##vibrance", ref vibrancePercent, 0, 100, "%d%%");
+        }
 
         if (changed || volChanged || themeChanged)
         {
@@ -211,6 +283,10 @@ internal sealed class SettingsScreen
                 LowLatencyMode = lowLatency,
                 FrameGen = (FrameGenMode)fgIndex,
                 Sharpness = sharpPercent / 100f,
+                GpuBoostEnabled = gpuBoost,
+                Deband = debandPercent / 100f,
+                Contrast = contrastPercent / 100f,
+                Vibrance = vibrancePercent / 100f,
                 HardwareDecoding = hardware,
                 MinimizeToTray = minimizeToTray,
                 LightTheme = lightTheme,
@@ -381,6 +457,16 @@ internal sealed class SettingsScreen
         Widgets.Space(4);
         if (Widgets.Button(_showRemap ? "Hide keyboard remapping" : $"{Icons.Sliders}  Customize keyboard controls", ButtonKind.Ghost))
             _showRemap = !_showRemap;
+        ImGui.SameLine();
+        if (Widgets.Button("Apply GTA V (PC) preset", ButtonKind.Secondary))
+        {
+            _listeningActionId = null;
+            Save(settings with
+            {
+                KeyBindings = new Dictionary<string, string>(KeyboardInput.GtaVPreset, StringComparer.Ordinal),
+                MouseRightStick = true,
+            });
+        }
 
         if (!_showRemap)
             return;

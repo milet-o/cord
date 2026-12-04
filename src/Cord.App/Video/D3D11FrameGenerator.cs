@@ -98,7 +98,7 @@ internal sealed unsafe class D3D11FrameGenerator : IDisposable
         });
 
         _csParamsBuffer = device.CreateBuffer(32, BindFlags.ConstantBuffer, ResourceUsage.Dynamic, CpuAccessFlags.Write);
-        _psParamsBuffer = device.CreateBuffer(32, BindFlags.ConstantBuffer, ResourceUsage.Dynamic, CpuAccessFlags.Write);
+        _psParamsBuffer = device.CreateBuffer(48, BindFlags.ConstantBuffer, ResourceUsage.Dynamic, CpuAccessFlags.Write);
 
         _madGpuBuffer = device.CreateBuffer(8, BindFlags.UnorderedAccess, ResourceUsage.Default, CpuAccessFlags.None, ResourceOptionFlags.BufferStructured, 4);
         _madUav = device.CreateUnorderedAccessView(_madGpuBuffer, new UnorderedAccessViewDescription
@@ -118,30 +118,35 @@ internal sealed unsafe class D3D11FrameGenerator : IDisposable
 
     public bool HasFrame => _hasCurrFrame;
 
-    public bool IngestGpuFrame(GpuVideoFrame frame)
+    private bool IsDeviceLost => _disposed || _device.DeviceRemovedReason.Failure;
+
+    public bool IngestGpuFrame(GpuVideoFrame frame, bool computeCadence = true) =>
+        IngestGpuTexture(frame.Texture, frame.ArrayIndex, frame.Width, frame.Height, frame.Format, computeCadence);
+
+    internal bool IngestGpuTexture(nint texture, int arrayIndex, int width, int height, VideoPixelFormat format, bool computeCadence = true)
     {
-        if (_disposed || frame.Texture == 0)
+        if (IsDeviceLost || texture == 0)
             return false;
 
-        EnsureResources(frame.Width, frame.Height, frame.Format, gpuInput: true);
+        EnsureResources(width, height, format, gpuInput: true);
         if (_gpuInputSemiPlanarTex is null)
             return false;
 
         RotateHistory();
-        Marshal.AddRef(frame.Texture);
-        using var src = new ID3D11Resource(frame.Texture);
-        _context.CopySubresourceRegion(_gpuInputSemiPlanarTex, 0, 0, 0, 0, src, (uint)frame.ArrayIndex, new Box(0, 0, 0, frame.Width, frame.Height, 1));
+        Marshal.AddRef(texture);
+        using var src = new ID3D11Resource(texture);
+        _context.CopySubresourceRegion(_gpuInputSemiPlanarTex, 0, 0, 0, 0, src, (uint)arrayIndex, new Box(0, 0, 0, width, height, 1));
 
-        RunIngestCompute(frame.Format == VideoPixelFormat.P010 ? 1 : 0, fromGpuInput: true);
+        RunIngestCompute(format == VideoPixelFormat.P010 ? 1 : 0, fromGpuInput: true, computeCadence);
         return true;
     }
 
-    public bool IngestCpuFrame(DecodedVideoFrame frame) =>
-        IngestCpuPlanes(frame.Width, frame.Height, frame.Format, frame.Planes);
+    public bool IngestCpuFrame(DecodedVideoFrame frame, bool computeCadence = true) =>
+        IngestCpuPlanes(frame.Width, frame.Height, frame.Format, frame.Planes, computeCadence);
 
-    public bool IngestCpuPlanes(int width, int height, VideoPixelFormat format, IReadOnlyList<VideoPlane> planes)
+    public bool IngestCpuPlanes(int width, int height, VideoPixelFormat format, IReadOnlyList<VideoPlane> planes, bool computeCadence = true)
     {
-        if (_disposed || planes.Count < 2)
+        if (IsDeviceLost || planes.Count < 2)
             return false;
 
         EnsureResources(width, height, format, gpuInput: false);
@@ -154,7 +159,7 @@ internal sealed unsafe class D3D11FrameGenerator : IDisposable
             UploadPlane(_inputPlanarY, planes[0]);
             UploadPlane(_inputPlanarU, planes[1]);
             UploadPlane(_inputPlanarV, planes[2]);
-            RunIngestCompute(2, fromGpuInput: false);
+            RunIngestCompute(2, fromGpuInput: false, computeCadence);
             return true;
         }
 
@@ -189,7 +194,7 @@ internal sealed unsafe class D3D11FrameGenerator : IDisposable
             _context.Unmap(_cpuInputSemiPlanarTex, 0);
         }
 
-        RunIngestCompute(format == VideoPixelFormat.P010 ? 1 : 0, fromGpuInput: false);
+        RunIngestCompute(format == VideoPixelFormat.P010 ? 1 : 0, fromGpuInput: false, computeCadence);
         return true;
     }
 
@@ -236,7 +241,7 @@ internal sealed unsafe class D3D11FrameGenerator : IDisposable
 
     public void ComputeOpticalFlow()
     {
-        if (_disposed || !_hasCurrFrame || !_hasPrevFrame)
+        if (IsDeviceLost || !_hasCurrFrame || !_hasPrevFrame)
             return;
 
         if (_currLuma[3] is null || _prevLuma[3] is null || _flowFwd1 is null || _flowBwd1 is null || _flowSmoothed is null)
@@ -270,9 +275,17 @@ internal sealed unsafe class D3D11FrameGenerator : IDisposable
 
     public void ResetTemporalFlow() => _hasPrevFlow = false;
 
-    public void Draw(int outputWidth, int outputHeight, FramePacingDecision pacing, FrameGenMode mode, float sharpness)
+    public void Draw(
+        int outputWidth,
+        int outputHeight,
+        FramePacingDecision pacing,
+        FrameGenMode mode,
+        float sharpness,
+        float deband = 0f,
+        float contrast = 0f,
+        float vibrance = 0f)
     {
-        if (_disposed || !_hasCurrFrame || _currRgba is null)
+        if (IsDeviceLost || !_hasCurrFrame || _currRgba is null)
             return;
 
         var scale = Math.Min((float)outputWidth / _width, (float)outputHeight / _height);
@@ -293,7 +306,15 @@ internal sealed unsafe class D3D11FrameGenerator : IDisposable
             secondaryTex = _currRgba;
         }
 
-        WritePsParams(pacing.Alpha, Math.Clamp(sharpness, 0f, 1f), 1f / _width, 1f / _height, psMode);
+        WritePsParams(
+            pacing.Alpha,
+            Math.Clamp(sharpness, 0f, 1f),
+            1f / _width,
+            1f / _height,
+            psMode,
+            Math.Clamp(deband, 0f, 1f),
+            Math.Clamp(contrast, 0f, 1f),
+            Math.Clamp(vibrance, 0f, 1f));
 
         _context.IASetInputLayout(null);
         _context.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
@@ -353,7 +374,7 @@ internal sealed unsafe class D3D11FrameGenerator : IDisposable
         _hasCurrFrame = true;
     }
 
-    private void RunIngestCompute(int formatKind, bool fromGpuInput)
+    private void RunIngestCompute(int formatKind, bool fromGpuInput, bool computeCadence)
     {
         if (_currRgba is null || _currLuma[0] is null)
             return;
@@ -372,6 +393,9 @@ internal sealed unsafe class D3D11FrameGenerator : IDisposable
         _context.CSSetUnorderedAccessViews(0, [_currRgba.Uav, _currLuma[0]!.Uav]);
         _context.Dispatch((uint)((_width + 7) / 8), (uint)((_height + 7) / 8), 1);
         UnbindCompute();
+
+        if (!computeCadence)
+            return;
 
         // 2. Downsample pyramid L0 -> L1 -> L2 -> L3
         for (var level = 1; level < 4; level++)
@@ -467,7 +491,15 @@ internal sealed unsafe class D3D11FrameGenerator : IDisposable
         }
     }
 
-    private void WritePsParams(float alpha, float sharpness, float invWidth, float invHeight, int mode)
+    private void WritePsParams(
+        float alpha,
+        float sharpness,
+        float invWidth,
+        float invHeight,
+        int mode,
+        float deband,
+        float contrast,
+        float vibrance)
     {
         var mapped = _context.Map(_psParamsBuffer, 0, MapMode.WriteDiscard, Vortice.Direct3D11.MapFlags.None);
         try
@@ -482,6 +514,10 @@ internal sealed unsafe class D3D11FrameGenerator : IDisposable
             iptr[1] = _width;
             iptr[2] = _height;
             iptr[3] = 0;
+            fptr[8] = deband;
+            fptr[9] = contrast;
+            fptr[10] = vibrance;
+            fptr[11] = 0f;
         }
         finally
         {
@@ -695,6 +731,10 @@ internal sealed unsafe class D3D11FrameGenerator : IDisposable
             int g_videoW;
             int g_videoH;
             int g_pad;
+            float g_deband;
+            float g_contrast;
+            float g_vibrance;
+            float g_pad2;
         };
 
         SamplerState g_linearClamp : register(s0);
@@ -749,16 +789,39 @@ internal sealed unsafe class D3D11FrameGenerator : IDisposable
 
             int2 p = int2(tid.xy);
             float y = g_texY.Load(int3(p, 0));
+            // Manual bilinear 4:2:0 chroma via Load(): avoids hardware SampleLevel on NV12/P010
+            // planar views in compute shaders (known AMD RDNA2/RDNA3 amduw23g TDR trigger).
+            int2 chromaSize = int2((int)((w + 1u) >> 1), (int)((h + 1u) >> 1));
+            int2 maxUv = max(chromaSize - 1, int2(0, 0));
+            float2 chromaPos = float2(p) * 0.5f - 0.25f;
+            float2 baseF = floor(chromaPos);
+            float2 fracUv = saturate(chromaPos - baseF);
+            int2 bi = int2(baseF);
+            int2 c0 = clamp(bi, int2(0, 0), maxUv);
+            int2 c1 = clamp(bi + int2(1, 1), int2(0, 0), maxUv);
             float u;
             float v;
             if (g_i.z == 2)
             {
-                u = g_texUV.Load(int3(p >> 1, 0)).x;
-                v = g_texV.Load(int3(p >> 1, 0));
+                float u00 = g_texUV.Load(int3(c0.x, c0.y, 0)).x;
+                float u10 = g_texUV.Load(int3(c1.x, c0.y, 0)).x;
+                float u01 = g_texUV.Load(int3(c0.x, c1.y, 0)).x;
+                float u11 = g_texUV.Load(int3(c1.x, c1.y, 0)).x;
+                u = lerp(lerp(u00, u10, fracUv.x), lerp(u01, u11, fracUv.x), fracUv.y);
+
+                float v00 = g_texV.Load(int3(c0.x, c0.y, 0));
+                float v10 = g_texV.Load(int3(c1.x, c0.y, 0));
+                float v01 = g_texV.Load(int3(c0.x, c1.y, 0));
+                float v11 = g_texV.Load(int3(c1.x, c1.y, 0));
+                v = lerp(lerp(v00, v10, fracUv.x), lerp(v01, v11, fracUv.x), fracUv.y);
             }
             else
             {
-                float2 uv = g_texUV.Load(int3(p >> 1, 0));
+                float2 uv00 = g_texUV.Load(int3(c0.x, c0.y, 0));
+                float2 uv10 = g_texUV.Load(int3(c1.x, c0.y, 0));
+                float2 uv01 = g_texUV.Load(int3(c0.x, c1.y, 0));
+                float2 uv11 = g_texUV.Load(int3(c1.x, c1.y, 0));
+                float2 uv = lerp(lerp(uv00, uv10, fracUv.x), lerp(uv01, uv11, fracUv.x), fracUv.y);
                 u = uv.x;
                 v = uv.y;
             }
@@ -1091,28 +1154,57 @@ internal sealed unsafe class D3D11FrameGenerator : IDisposable
             return lerp(nearestReal, warpedBlend, agree);
         }
 
-        float3 ApplyCas(float2 uv, float3 e)
+        float3 ApplyPostProcess(float2 uv, float3 e)
         {
             float3 b = SampleFrameGen(uv + float2(0.0f, -g_invH));
             float3 d = SampleFrameGen(uv + float2(-g_invW, 0.0f));
             float3 f = SampleFrameGen(uv + float2(g_invW, 0.0f));
             float3 h = SampleFrameGen(uv + float2(0.0f, g_invH));
 
-            float3 mn = min(min(b, d), min(f, min(h, e)));
-            float3 mx = max(max(b, d), max(f, max(h, e)));
-            float3 amp = saturate(min(mn, 1.0f - mx) / max(mx, 1e-4f));
-            amp = sqrt(amp);
-            float peak = -1.0f / lerp(8.0f, 5.0f, g_sharpness);
-            float3 w = amp * peak;
-            float3 rcpW = 1.0f / (1.0f + 4.0f * w);
-            return saturate((b * w + d * w + f * w + h * w + e) * rcpW);
+            if (g_deband > 0.005f)
+            {
+                float sigma = lerp(0.0004f, 0.0065f, g_deband);
+                float invSigma = 1.0f / sigma;
+                float3 db = b - e; float wb = exp(-dot(db, db) * invSigma);
+                float3 dd = d - e; float wd = exp(-dot(dd, dd) * invSigma);
+                float3 df = f - e; float wf = exp(-dot(df, df) * invSigma);
+                float3 dh = h - e; float wh = exp(-dot(dh, dh) * invSigma);
+                float wSum = 1.0f + wb + wd + wf + wh;
+                float3 soft = (e + b * wb + d * wd + f * wf + h * wh) / wSum;
+                e = lerp(e, soft, 0.85f * g_deband);
+            }
+
+            float3 color = e;
+            if (g_sharpness > 0.005f)
+            {
+                float3 mn = min(min(b, d), min(f, min(h, e)));
+                float3 mx = max(max(b, d), max(f, max(h, e)));
+                float3 amp = saturate(min(mn, 1.0f - mx) / max(mx, 1e-4f));
+                amp = sqrt(amp);
+                float peak = -1.0f / lerp(8.0f, 5.0f, g_sharpness);
+                float3 w = amp * peak;
+                float3 rcpW = 1.0f / (1.0f + 4.0f * w);
+                color = saturate((b * w + d * w + f * w + h * w + e) * rcpW);
+            }
+
+            return color;
         }
 
         float4 PS_PresentFrameGenCas(VsOut i) : SV_Target
         {
             float3 color = SampleFrameGen(i.uv);
-            if (g_sharpness > 0.005f)
-                color = ApplyCas(i.uv, color);
+            if (g_deband > 0.005f || g_sharpness > 0.005f)
+                color = ApplyPostProcess(i.uv, color);
+            if (g_contrast > 0.005f)
+                color = saturate((color - 0.5f) * (1.0f + g_contrast * 0.28f) + 0.5f);
+            if (g_vibrance > 0.005f)
+            {
+                float luma = dot(color, float3(0.2126f, 0.7152f, 0.0722f));
+                float maxC = max(color.r, max(color.g, color.b));
+                float minC = min(color.r, min(color.g, color.b));
+                float sat = maxC - minC;
+                color = saturate(lerp(float3(luma, luma, luma), color, 1.0f + g_vibrance * 0.45f * (1.0f - sat)));
+            }
             return float4(color, 1.0f);
         }
         """;

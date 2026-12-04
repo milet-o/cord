@@ -197,4 +197,101 @@ public sealed class ConsoleWebShareTests : IDisposable
         Assert.Equal(0.0, controller.CurrentLossRatio);
         Assert.Equal(0, controller.PressurePercent);
     }
+
+    [Fact]
+    public async Task RequestWakeAndConnect_EvictsLocalSessionAndCancelsPreviousWebSession()
+    {
+        var paths = new AppPaths(_directory);
+        var registry = new ConsoleRegistry(paths);
+        registry.Save(StoredConsole.From(
+            "PS5-TEST",
+            "127.0.0.1",
+            new RegisteredConsole("01234567"u8.ToArray(), new byte[16], 0, new byte[6], "PS5-TEST"),
+            "PS5-TEST"));
+
+        await using var browser = new ConsoleBrowser(registry);
+        using var webShare = new ConsoleWebShare(RpCryptTables.Default, registry, browser);
+
+        var evictedCount = 0;
+        webShare.SetLocalSessionEvictor(_ =>
+        {
+            Interlocked.Increment(ref evictedCount);
+            return Task.FromResult(true);
+        });
+
+        webShare.Start(
+            new ConsoleEntry("PS5-TEST", "PS5-TEST", IPAddress.Loopback, ConsoleState.Ready, Registered: true, RunningApp: null, DateTimeOffset.UtcNow),
+            startTunnel: false);
+        webShare.AttachLocalStream("PS5-TEST", () => { });
+        Assert.Equal(WebStreamState.Streaming, ((IWebShareCallbacks)webShare).GetStatus().StreamState);
+
+        var callbacks = (IWebShareCallbacks)webShare;
+        await callbacks.RequestWakeAndConnectAsync(WebStreamQualityRequest.Default, CancellationToken.None);
+
+        var deadline = Environment.TickCount64 + 1500;
+        while (Volatile.Read(ref evictedCount) == 0 && Environment.TickCount64 < deadline)
+            await Task.Delay(20);
+
+        Assert.True(Volatile.Read(ref evictedCount) >= 1);
+        await callbacks.RequestDisconnectAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task RequestWakeAndConnect_AfterCompletedSession_DoesNotInjectSpuriousEvictionOrCooldown()
+    {
+        var paths = new AppPaths(_directory);
+        var registry = new ConsoleRegistry(paths);
+        registry.Save(StoredConsole.From(
+            "PS5-TEST",
+            "127.0.0.1",
+            new RegisteredConsole("01234567"u8.ToArray(), new byte[16], 0, new byte[6], "PS5-TEST"),
+            "PS5-TEST"));
+
+        await using var browser = new ConsoleBrowser(registry);
+        using var webShare = new ConsoleWebShare(RpCryptTables.Default, registry, browser);
+
+        webShare.Start(
+            new ConsoleEntry("PS5-TEST", "PS5-TEST", IPAddress.Loopback, ConsoleState.Ready, Registered: true, RunningApp: null, DateTimeOffset.UtcNow),
+            startTunnel: false);
+
+        var callbacks = (IWebShareCallbacks)webShare;
+        await callbacks.RequestWakeAndConnectAsync(WebStreamQualityRequest.Default, CancellationToken.None);
+
+        // Cancel cleanly and wait until the background task finishes back to Idle.
+        await callbacks.RequestDisconnectAsync(CancellationToken.None);
+        Assert.Equal(WebStreamState.Idle, callbacks.GetStatus().StreamState);
+        Assert.Equal(0, webShare.CooldownRemainingSeconds);
+
+        // A second connect must see no prior active task: status stays "Conectando ao PS5..." without spurious eviction/cooldown.
+        await callbacks.RequestWakeAndConnectAsync(WebStreamQualityRequest.Default, CancellationToken.None);
+        var status = callbacks.GetStatus();
+        Assert.Equal(WebStreamState.Connecting, status.StreamState);
+        Assert.Equal("Conectando ao PS5...", status.StatusDetail);
+        Assert.Equal(0, status.CooldownSeconds);
+
+        // End second attempt before exercising natural completion.
+        await callbacks.RequestDisconnectAsync(CancellationToken.None);
+
+        // Also verify natural task completion (not just explicit disconnect) clears the task and avoids spurious eviction/cooldown.
+        registry.Remove("PS5-TEST");
+        await callbacks.RequestWakeAndConnectAsync(WebStreamQualityRequest.Default, CancellationToken.None);
+        var idleDeadline = Environment.TickCount64 + 2000;
+        while (callbacks.GetStatus().StreamState != WebStreamState.Idle && Environment.TickCount64 < idleDeadline)
+            await Task.Delay(20);
+        Assert.Equal(WebStreamState.Idle, callbacks.GetStatus().StreamState);
+
+        registry.Save(StoredConsole.From(
+            "PS5-TEST",
+            "127.0.0.1",
+            new RegisteredConsole("01234567"u8.ToArray(), new byte[16], 0, new byte[6], "PS5-TEST"),
+            "PS5-TEST"));
+        await callbacks.RequestWakeAndConnectAsync(WebStreamQualityRequest.Default, CancellationToken.None);
+        var afterNaturalCompletion = callbacks.GetStatus();
+        Assert.Equal(WebStreamState.Connecting, afterNaturalCompletion.StreamState);
+        Assert.Equal("Conectando ao PS5...", afterNaturalCompletion.StatusDetail);
+        Assert.Equal(0, afterNaturalCompletion.CooldownSeconds);
+
+        await callbacks.RequestDisconnectAsync(CancellationToken.None);
+        Assert.Equal(WebStreamState.Idle, callbacks.GetStatus().StreamState);
+    }
 }

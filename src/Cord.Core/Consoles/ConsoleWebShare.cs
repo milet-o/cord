@@ -1,6 +1,8 @@
+using System.Buffers;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net;
+using System.Threading.Channels;
 using Cord.Core.Settings;
 using Cord.Core.Storage;
 using Cord.Media;
@@ -26,15 +28,18 @@ public sealed class ConsoleWebShare : IWebShareCallbacks, ITelegramBotActions, I
     private static readonly TimeSpan WakeTimeout = TimeSpan.FromSeconds(45);
     private static readonly TimeSpan WakeResendInterval = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan RemoteInputTimeout = TimeSpan.FromSeconds(2);
-    private static readonly TimeSpan PostDisconnectCooldown = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan PostDisconnectCooldown = TimeSpan.FromSeconds(9);
 
     private readonly RpCryptTables _tables;
     private readonly ConsoleRegistry _registry;
     private readonly ConsoleBrowser _browser;
     private readonly SettingsStore? _settingsStore;
     private readonly Lock _sessionLock = new();
+    private readonly Lock _webReplayLock = new();
     private readonly ReplayBuffer _webReplayBuffer = new();
     private readonly Stopwatch _webReplayClock = Stopwatch.StartNew();
+    private Channel<WebReplayFrameItem>? _webReplayChannel;
+    private Task? _webReplayTask;
 
     private WebShareServer? _server;
     private CloudflareTunnel? _tunnel;
@@ -46,6 +51,10 @@ public sealed class ConsoleWebShare : IWebShareCallbacks, ITelegramBotActions, I
     private Func<string?>? _localClipCallback;
     private CancellationTokenSource? _webSessionCts;
     private Task? _webSessionTask;
+    private CancellationTokenSource? _noClientsCts;
+    private Func<CancellationToken, Task<bool>>? _evictLocalSessionAsync;
+    private long _sessionGeneration;
+    private readonly TimeSpan _idleNoClientTimeout;
     private RemotePlaySession? _webSession;
     private WebStreamState _webStreamState = WebStreamState.Idle;
     private string? _sessionError;
@@ -70,13 +79,18 @@ public sealed class ConsoleWebShare : IWebShareCallbacks, ITelegramBotActions, I
         RpCryptTables tables,
         ConsoleRegistry registry,
         ConsoleBrowser browser,
-        SettingsStore? settingsStore = null)
+        SettingsStore? settingsStore = null,
+        TimeSpan? idleNoClientTimeout = null)
     {
         _tables = tables;
         _registry = registry;
         _browser = browser;
         _settingsStore = settingsStore;
+        _idleNoClientTimeout = idleNoClientTimeout ?? TimeSpan.FromSeconds(20);
     }
+
+    public void SetLocalSessionEvictor(Func<CancellationToken, Task<bool>>? evictor) =>
+        _evictLocalSessionAsync = evictor;
 
     public string? HostId { get; private set; }
 
@@ -199,8 +213,20 @@ public sealed class ConsoleWebShare : IWebShareCallbacks, ITelegramBotActions, I
 
         var secConfig = BuildSecurityConfig();
         var server = new WebShareServer(this, security: secConfig);
-        server.ClientCountChanged += () => server.BroadcastStatus();
+        server.ClientCountChanged += () =>
+        {
+            HandleClientCountChanged();
+            server.BroadcastStatus();
+        };
         _server = server;
+
+        var replayChannel = Channel.CreateBounded<WebReplayFrameItem>(new BoundedChannelOptions(12)
+        {
+            FullMode = BoundedChannelFullMode.DropWrite,
+            SingleReader = true,
+        });
+        _webReplayChannel = replayChannel;
+        _webReplayTask = Task.Run(() => RunWebReplayLoopAsync(replayChannel, Volatile.Read(ref _generation)));
 
         StartTelegramIfConfigured();
 
@@ -296,13 +322,24 @@ public sealed class ConsoleWebShare : IWebShareCallbacks, ITelegramBotActions, I
 
         CancellationTokenSource? cts;
         Task? task;
+        bool hadEstablishedSession;
         lock (_sessionLock)
         {
+            hadEstablishedSession = _webSession is not null;
+            _sessionGeneration++;
+            CancelNoClientsTimerLocked();
             cts = _webSessionCts;
             task = _webSessionTask;
             _webSessionCts = null;
             _webSessionTask = null;
         }
+
+        if (hadEstablishedSession)
+            ExtendCooldown(PostDisconnectCooldown);
+
+        var replayChannel = Interlocked.Exchange(ref _webReplayChannel, null);
+        replayChannel?.Writer.TryComplete();
+        var replayTask = Interlocked.Exchange(ref _webReplayTask, null);
 
         var bot = Interlocked.Exchange(ref _telegramBot, null);
         var tunnel = Interlocked.Exchange(ref _tunnel, null);
@@ -321,11 +358,12 @@ public sealed class ConsoleWebShare : IWebShareCallbacks, ITelegramBotActions, I
         _statusDetail = null;
         _lockedGameName = null;
         _gameMismatchCount = 0;
-        _webReplayBuffer.Reset();
+        lock (_webReplayLock)
+            _webReplayBuffer.Reset();
         _adaptiveController.Reset();
         _lastBroadcastAdaptivePressure = 0;
 
-        return new DetachedResources(cts, task, bot, tunnel, server);
+        return new DetachedResources(cts, task, replayTask, bot, tunnel, server);
     }
 
     private static async Task DisposeDetachedAsync(DetachedResources res)
@@ -345,6 +383,17 @@ public sealed class ConsoleWebShare : IWebShareCallbacks, ITelegramBotActions, I
             }
 
             res.SessionCts.Dispose();
+        }
+
+        if (res.ReplayTask is not null)
+        {
+            try
+            {
+                await res.ReplayTask.WaitAsync(TimeSpan.FromSeconds(2));
+            }
+            catch (Exception e) when (e is OperationCanceledException or TimeoutException)
+            {
+            }
         }
 
         if (res.TelegramBot is not null)
@@ -375,12 +424,13 @@ public sealed class ConsoleWebShare : IWebShareCallbacks, ITelegramBotActions, I
     private readonly record struct DetachedResources(
         CancellationTokenSource? SessionCts,
         Task? SessionTask,
+        Task? ReplayTask,
         TelegramOwnerBot? TelegramBot,
         CloudflareTunnel? Tunnel,
         WebShareServer? Server)
     {
         public bool HasAny =>
-            SessionCts is not null || TelegramBot is not null || Tunnel is not null || Server is not null;
+            SessionCts is not null || ReplayTask is not null || TelegramBot is not null || Tunnel is not null || Server is not null;
     }
 
     public void ClearError()
@@ -468,13 +518,20 @@ public sealed class ConsoleWebShare : IWebShareCallbacks, ITelegramBotActions, I
     {
         CancellationTokenSource? cts;
         Task? task;
+        bool hadEstablishedSession;
         lock (_sessionLock)
         {
+            hadEstablishedSession = _webSession is not null;
+            _sessionGeneration++;
+            CancelNoClientsTimerLocked();
             cts = _webSessionCts;
             task = _webSessionTask;
             _webSessionCts = null;
             _webSessionTask = null;
         }
+
+        if (hadEstablishedSession)
+            ExtendCooldown(PostDisconnectCooldown);
 
         if (cts is null)
             return false;
@@ -527,7 +584,7 @@ public sealed class ConsoleWebShare : IWebShareCallbacks, ITelegramBotActions, I
         _lockedGameName = null;
         _gameMismatchCount = 0;
         _remoteInput = ControllerState.Idle;
-        _cooldownUntilUtc = DateTimeOffset.UtcNow + PostDisconnectCooldown;
+        ExtendCooldown(PostDisconnectCooldown);
         _server?.OnStreamEnded();
     }
 
@@ -611,10 +668,13 @@ public sealed class ConsoleWebShare : IWebShareCallbacks, ITelegramBotActions, I
         if (_localStreamAttached && _localClipCallback is not null)
             return _localClipCallback();
 
-        if (!_webReplayBuffer.HasClipData)
-            return null;
+        lock (_webReplayLock)
+        {
+            if (!_webReplayBuffer.HasClipData)
+                return null;
 
-        return _webReplayBuffer.SaveMp4();
+            return _webReplayBuffer.SaveMp4();
+        }
     }
 
     public void Dispose() => Stop();
@@ -625,6 +685,17 @@ public sealed class ConsoleWebShare : IWebShareCallbacks, ITelegramBotActions, I
         var entry = _entry;
         var cfg = CurrentWebShareSettings();
         var error = _sessionError ?? _tunnel?.Error ?? Error;
+        bool hasClipData;
+        if (_localStreamAttached)
+        {
+            hasClipData = _localClipCallback is not null;
+        }
+        else
+        {
+            lock (_webReplayLock)
+                hasClipData = _webReplayBuffer.HasClipData;
+        }
+
         return new WebShareStatus(
             entry?.Name ?? "PlayStation 5",
             entry?.State.ToString() ?? nameof(ConsoleState.Unknown),
@@ -649,40 +720,123 @@ public sealed class ConsoleWebShare : IWebShareCallbacks, ITelegramBotActions, I
             entry?.RunningApp,
             EstimatedUploadMbps,
             Math.Clamp(cfg.MaxClients, 1, 8),
-            _localStreamAttached ? _localClipCallback is not null : _webReplayBuffer.HasClipData,
+            hasClipData,
             _activeQuality.AdaptiveBitrate,
             _activeQuality.AdaptiveBitrate ? _adaptiveController.PressurePercent : 0);
     }
 
     Task IWebShareCallbacks.RequestWakeAndConnectAsync(WebStreamQualityRequest quality, CancellationToken cancellationToken)
     {
-        if (_localStreamAttached || HostId is null)
-        {
-            _localKeyFrameCallback?.Invoke();
+        if (HostId is null)
             return Task.CompletedTask;
-        }
 
         lock (_sessionLock)
         {
-            if (_webSessionTask is { IsCompleted: false })
-                return Task.CompletedTask;
+            var previousCts = _webSessionCts;
+            var previousTask = _webSessionTask;
+            var hadActiveWebTask = previousTask is { IsCompleted: false };
+            var hadEstablishedWebSession = _webSession is not null;
+            if (previousCts is not null && !previousCts.IsCancellationRequested)
+                previousCts.Cancel();
+
+            CancelNoClientsTimerLocked();
+            var myGen = ++_sessionGeneration;
 
             RefreshEntry();
             _sessionError = null;
             _activeQuality = quality.Normalize();
             _webStreamState = _entry?.State == ConsoleState.Ready ? WebStreamState.Connecting : WebStreamState.Waking;
-            _statusDetail = _webStreamState == WebStreamState.Waking
-                ? "Enviando sinal para ligar o PS5..."
-                : "Conectando ao PS5...";
-            _webSessionCts = new CancellationTokenSource();
-            var ct = _webSessionCts.Token;
+            _statusDetail = hadEstablishedWebSession || _localStreamAttached
+                ? "Encerrando sessão anterior..."
+                : _webStreamState == WebStreamState.Waking
+                    ? "Enviando sinal para ligar o PS5..."
+                    : "Conectando ao PS5...";
+            var myCts = new CancellationTokenSource();
+            _webSessionCts = myCts;
+            var ct = myCts.Token;
             var hostId = HostId;
             var targetQuality = _activeQuality;
-            _webSessionTask = Task.Run(() => RunWebOwnedSessionAsync(hostId, targetQuality, ct), CancellationToken.None);
+            _webSessionTask = Task.Run(
+                () => RunWebOwnedSessionAsync(
+                    hostId,
+                    targetQuality,
+                    previousCts,
+                    hadActiveWebTask ? previousTask : null,
+                    hadEstablishedWebSession,
+                    myGen,
+                    myCts,
+                    ct),
+                CancellationToken.None);
         }
 
         _server?.BroadcastStatus();
         return Task.CompletedTask;
+    }
+
+    private void CancelNoClientsTimerLocked()
+    {
+        if (_noClientsCts is null)
+            return;
+        if (!_noClientsCts.IsCancellationRequested)
+            _noClientsCts.Cancel();
+        _noClientsCts.Dispose();
+        _noClientsCts = null;
+    }
+
+    private void HandleClientCountChanged()
+    {
+        CancellationTokenSource? timerCts = null;
+        CancellationTokenSource? targetSessionCts = null;
+        long targetGen = 0;
+        var count = ClientCount;
+
+        lock (_sessionLock)
+        {
+            CancelNoClientsTimerLocked();
+            if (count == 0
+                && !_localStreamAttached
+                && _webSession is not null
+                && _webSessionCts is { IsCancellationRequested: false } activeCts)
+            {
+                _noClientsCts = new CancellationTokenSource();
+                timerCts = _noClientsCts;
+                targetSessionCts = activeCts;
+                targetGen = _sessionGeneration;
+            }
+        }
+
+        if (timerCts is not null && targetSessionCts is not null)
+        {
+            var token = timerCts.Token;
+            _ = Task.Run(() => DisconnectAfterNoClientsTimeoutAsync(targetSessionCts, targetGen, token), CancellationToken.None);
+        }
+    }
+
+    private async Task DisconnectAfterNoClientsTimeoutAsync(
+        CancellationTokenSource targetSessionCts,
+        long targetGen,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Task.Delay(_idleNoClientTimeout, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        lock (_sessionLock)
+        {
+            if (ClientCount == 0
+                && !_localStreamAttached
+                && _sessionGeneration == targetGen
+                && ReferenceEquals(_webSessionCts, targetSessionCts)
+                && !targetSessionCts.IsCancellationRequested)
+            {
+                targetSessionCts.Cancel();
+            }
+        }
     }
 
     Task IWebShareCallbacks.RequestDisconnectAsync(CancellationToken cancellationToken) =>
@@ -1049,13 +1203,69 @@ public sealed class ConsoleWebShare : IWebShareCallbacks, ITelegramBotActions, I
         }
     }
 
-    private async Task RunWebOwnedSessionAsync(string hostId, WebStreamQualityRequest quality, CancellationToken cancellationToken)
+    private void ExtendCooldown(TimeSpan duration)
+    {
+        var candidate = DateTimeOffset.UtcNow + duration;
+        if (candidate > _cooldownUntilUtc)
+            _cooldownUntilUtc = candidate;
+    }
+
+    private async Task RunWebOwnedSessionAsync(
+        string hostId,
+        WebStreamQualityRequest quality,
+        CancellationTokenSource? previousCts,
+        Task? previousTask,
+        bool previousHadEstablishedSession,
+        long generation,
+        CancellationTokenSource ownedCts,
+        CancellationToken cancellationToken)
     {
         var sessionEstablished = false;
+        var expectTeardown = CooldownRemainingSeconds > 0;
         _adaptiveController.Reset();
         _lastBroadcastAdaptivePressure = 0;
         try
         {
+            var evicted = false;
+            if (previousTask is not null)
+            {
+                if (previousHadEstablishedSession)
+                {
+                    _statusDetail = "Encerrando sessão anterior...";
+                    _server?.BroadcastStatus();
+                }
+                try
+                {
+                    await previousTask.WaitAsync(TimeSpan.FromSeconds(4), cancellationToken);
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                }
+                catch (TimeoutException)
+                {
+                }
+
+                if (previousHadEstablishedSession)
+                    evicted = true;
+            }
+
+            previousCts?.Dispose();
+
+            if (_evictLocalSessionAsync is { } evict)
+            {
+                if (await evict(cancellationToken))
+                {
+                    _localStreamAttached = false;
+                    evicted = true;
+                }
+            }
+
+            if (evicted && !cancellationToken.IsCancellationRequested)
+            {
+                ExtendCooldown(PostDisconnectCooldown);
+                expectTeardown = true;
+            }
+
             var stored = _registry.Find(hostId);
             RefreshEntry();
             var entry = _entry;
@@ -1124,7 +1334,7 @@ public sealed class ConsoleWebShare : IWebShareCallbacks, ITelegramBotActions, I
             while (CooldownRemainingSeconds is > 0 and var remaining && !cancellationToken.IsCancellationRequested)
             {
                 _webStreamState = WebStreamState.Connecting;
-                _statusDetail = $"Aguardando o PS5 liberar a sessão anterior ({remaining.ToString(CultureInfo.InvariantCulture)}s)...";
+                _statusDetail = $"Aguardando o PS5 ficar pronto ({remaining.ToString(CultureInfo.InvariantCulture)}s)...";
                 _server?.BroadcastStatus();
                 await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
             }
@@ -1135,7 +1345,7 @@ public sealed class ConsoleWebShare : IWebShareCallbacks, ITelegramBotActions, I
 
             var options = new StreamOptions(quality.Width, quality.Height, quality.Fps, quality.BitrateKbps, VideoCodec.H264, DualSense: false);
             var sink = new WebSessionSink(this);
-            await using var session = await ConnectWithRetriesAsync(address, credentials, options, sink, cancellationToken);
+            await using var session = await ConnectWithRetriesAsync(address, credentials, options, sink, expectTeardown, cancellationToken);
             sessionEstablished = true;
 
             _webSession = session;
@@ -1145,6 +1355,7 @@ public sealed class ConsoleWebShare : IWebShareCallbacks, ITelegramBotActions, I
             _server?.BroadcastStatus();
             _server?.ResendCurrentConfigToApproved();
             _ = session.Stream.RequestKeyFrameAsync(cancellationToken);
+            HandleClientCountChanged();
 
             var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             using var cancelReg = cancellationToken.Register(() => cancelled.TrySetResult());
@@ -1165,17 +1376,36 @@ public sealed class ConsoleWebShare : IWebShareCallbacks, ITelegramBotActions, I
         }
         finally
         {
-            if (sessionEstablished)
-                _cooldownUntilUtc = DateTimeOffset.UtcNow + PostDisconnectCooldown;
-            _webSession = null;
-            _webStreamState = WebStreamState.Idle;
-            _statusDetail = null;
-            _lockedGameName = null;
-            _gameMismatchCount = 0;
-            _remoteInput = ControllerState.Idle;
-            _adaptiveController.Reset();
-            _lastBroadcastAdaptivePressure = 0;
-            _server?.OnStreamEnded();
+            bool isCurrent;
+            CancellationTokenSource? finishedCts = null;
+            lock (_sessionLock)
+            {
+                isCurrent = _sessionGeneration == generation;
+                if (isCurrent)
+                {
+                    CancelNoClientsTimerLocked();
+                    finishedCts = ReferenceEquals(_webSessionCts, ownedCts) ? _webSessionCts : null;
+                    _webSessionCts = null;
+                    _webSessionTask = null;
+                }
+            }
+
+            finishedCts?.Dispose();
+
+            if (isCurrent)
+            {
+                if (sessionEstablished)
+                    ExtendCooldown(PostDisconnectCooldown);
+                _webSession = null;
+                _webStreamState = WebStreamState.Idle;
+                _statusDetail = null;
+                _lockedGameName = null;
+                _gameMismatchCount = 0;
+                _remoteInput = ControllerState.Idle;
+                _adaptiveController.Reset();
+                _lastBroadcastAdaptivePressure = 0;
+                _server?.OnStreamEnded();
+            }
         }
     }
 
@@ -1184,9 +1414,10 @@ public sealed class ConsoleWebShare : IWebShareCallbacks, ITelegramBotActions, I
         RegisteredConsole credentials,
         StreamOptions options,
         WebSessionSink sink,
+        bool expectTeardown,
         CancellationToken cancellationToken)
     {
-        const int maxAttempts = 15;
+        const int maxAttempts = 8;
         for (var attempt = 1; ; attempt++)
         {
             try
@@ -1207,11 +1438,13 @@ public sealed class ConsoleWebShare : IWebShareCallbacks, ITelegramBotActions, I
                 var nextAttempt = (attempt + 1).ToString(CultureInfo.InvariantCulture);
                 var total = maxAttempts.ToString(CultureInfo.InvariantCulture);
                 _statusDetail = inUse
-                    ? $"PS5 encerrando sessão anterior, tentando novamente ({nextAttempt}/{total})..."
+                    ? expectTeardown
+                        ? $"PS5 finalizando reconexão ({nextAttempt}/{total})..."
+                        : $"PS5 ocupado por outra sessão, aguardando liberação ({nextAttempt}/{total})..."
                     : $"PS5 ainda inicializando o Remote Play, tentando novamente ({nextAttempt}/{total})...";
                 _server?.BroadcastStatus();
 
-                await Task.Delay(TimeSpan.FromMilliseconds(inUse ? 4000 : 2500), cancellationToken);
+                await Task.Delay(TimeSpan.FromMilliseconds(inUse ? 2500 : 2000), cancellationToken);
                 RefreshEntry();
                 address = _entry?.Address ?? address;
             }
@@ -1226,11 +1459,57 @@ public sealed class ConsoleWebShare : IWebShareCallbacks, ITelegramBotActions, I
     private static string FormatStartupError(Exception e) => e switch
     {
         RemotePlayException { Error: RemotePlayError.InUse } =>
-            "O PS5 ainda está ocupado com outra sessão. Aguarde alguns segundos e tente novamente.",
+            "O PS5 retornou 'em uso' (0x80108b10). Outro app/aparelho está conectado ao Uso Remoto ou o serviço do PS5 travou — feche a outra sessão ou desative e reative o Uso Remoto no PS5.",
         IOException or System.Net.Sockets.SocketException =>
             "O PS5 recusou ou encerrou a conexão de rede. Verifique se ele terminou de ligar e tente novamente.",
         _ => e.Message,
     };
+
+    private void EnqueueWebReplayVideoFrame(ReadOnlySpan<byte> frame, ReadOnlyMemory<byte>? streamHeader)
+    {
+        var channel = _webReplayChannel;
+        if (channel is null || frame.IsEmpty)
+            return;
+
+        var buffer = ArrayPool<byte>.Shared.Rent(frame.Length);
+        frame.CopyTo(buffer);
+        var tsUs = _webReplayClock.ElapsedTicks * 1_000_000L / Stopwatch.Frequency;
+        var headerCopy = streamHeader is { Length: > 0 } hdr ? hdr.ToArray() : null;
+        if (!channel.Writer.TryWrite(new WebReplayFrameItem(buffer, frame.Length, headerCopy, tsUs)))
+            ArrayPool<byte>.Shared.Return(buffer);
+    }
+
+    private async Task RunWebReplayLoopAsync(Channel<WebReplayFrameItem> channel, long generation)
+    {
+        await foreach (var item in channel.Reader.ReadAllAsync(CancellationToken.None))
+        {
+            try
+            {
+                if (Volatile.Read(ref _generation) != generation)
+                    continue;
+
+                var span = item.Buffer.AsSpan(0, item.Length);
+                var isKey = AnnexBVideoInspector.IsKeyframe(span, isHevc: false);
+                var hdr = item.Header is not null ? item.Header.AsSpan() : ReadOnlySpan<byte>.Empty;
+                bool becameReady;
+                lock (_webReplayLock)
+                {
+                    var hadClip = _webReplayBuffer.HasClipData;
+                    _webReplayBuffer.AddVideoFrame(span, hdr, isKey, item.TimestampUs);
+                    becameReady = !hadClip && _webReplayBuffer.HasClipData;
+                }
+
+                if (becameReady)
+                    _server?.BroadcastStatus();
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(item.Buffer);
+            }
+        }
+    }
+
+    private readonly record struct WebReplayFrameItem(byte[] Buffer, int Length, byte[]? Header, long TimestampUs);
 
     private sealed class WebSessionSink(ConsoleWebShare owner) : IStreamSink
     {
@@ -1239,13 +1518,16 @@ public sealed class ConsoleWebShare : IWebShareCallbacks, ITelegramBotActions, I
             owner._webReplayClock.Restart();
             if (profiles.Count > 0)
             {
-                owner._webReplayBuffer.Configure(
-                    VideoCodecKind.H264,
-                    profiles[0].Width,
-                    profiles[0].Height,
-                    audio.SampleRate > 0 ? audio.SampleRate : 48000,
-                    audio.Channels is >= 1 and <= 8 ? audio.Channels : 2,
-                    profiles[0].Header);
+                lock (owner._webReplayLock)
+                {
+                    owner._webReplayBuffer.Configure(
+                        VideoCodecKind.H264,
+                        profiles[0].Width,
+                        profiles[0].Height,
+                        audio.SampleRate > 0 ? audio.SampleRate : 48000,
+                        audio.Channels is >= 1 and <= 8 ? audio.Channels : 2,
+                        profiles[0].Header);
+                }
             }
 
             owner._server?.OnStreamInfo(profiles, audio, isHevc: false);
@@ -1253,14 +1535,8 @@ public sealed class ConsoleWebShare : IWebShareCallbacks, ITelegramBotActions, I
 
         public void OnVideoFrame(ReadOnlyMemory<byte> frame, ReadOnlyMemory<byte>? streamHeader, bool recoveredWithFec)
         {
-            var hadClip = owner._webReplayBuffer.HasClipData;
-            var isKey = AnnexBVideoInspector.IsKeyframe(frame.Span, isHevc: false);
-            var tsUs = owner._webReplayClock.ElapsedTicks * 1_000_000L / Stopwatch.Frequency;
-            var hdr = streamHeader is { } sh ? sh.Span : ReadOnlySpan<byte>.Empty;
-            owner._webReplayBuffer.AddVideoFrame(frame.Span, hdr, isKey, tsUs);
-            if (!hadClip && owner._webReplayBuffer.HasClipData)
-                owner._server?.BroadcastStatus();
             owner._server?.OnVideoFrame(frame, streamHeader);
+            owner.EnqueueWebReplayVideoFrame(frame.Span, streamHeader);
         }
 
         public void OnAudioFrame(ReadOnlySpan<byte> frame, bool haptics)
@@ -1268,7 +1544,8 @@ public sealed class ConsoleWebShare : IWebShareCallbacks, ITelegramBotActions, I
             if (haptics)
                 return;
             var tsUs = owner._webReplayClock.ElapsedTicks * 1_000_000L / Stopwatch.Frequency;
-            owner._webReplayBuffer.AddAudioFrame(frame, tsUs);
+            lock (owner._webReplayLock)
+                owner._webReplayBuffer.AddAudioFrame(frame, tsUs);
             owner._server?.OnAudioFrame(frame);
         }
 

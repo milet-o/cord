@@ -169,11 +169,12 @@ internal sealed class StreamOverlay
 
     private void DrawMenu(StreamController stream, ConsoleWebShare? webShare, SettingsStore? settingsStore, float refreshHz)
     {
+        var viewportHeight = ImGui.GetMainViewport().Size.Y;
         ImGui.SetNextWindowPos(Theme.Dp(20, 20));
-        ImGui.SetNextWindowSize(new Vector2(Theme.Dp(420), 0));
+        ImGui.SetNextWindowSizeConstraints(new Vector2(Theme.Dp(420), 0), new Vector2(Theme.Dp(460), Math.Max(300f, viewportHeight - Theme.Dp(40))));
         ImGui.PushStyleColor(ImGuiCol.WindowBg, Theme.WithAlpha(Theme.SurfaceRaised, 0.95f));
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Theme.Dp(22, 20));
-        ImGui.Begin("stream-menu", ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoSavedSettings);
+        ImGui.Begin("stream-menu", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoSavedSettings);
         ImGui.PopStyleVar();
         ImGui.PopStyleColor();
 
@@ -210,11 +211,46 @@ internal sealed class StreamOverlay
             if ((FrameGenMode)fgIndex != FrameGenMode.Off && !vsync)
                 Widgets.Text("Frame Gen works best with VSync ON (disable only for lowest raw latency).", Theme.SmallSize, Theme.Warning);
 
+            var gpuBoost = settings.GpuBoostEnabled;
+            Widgets.Text("GPU Boost", Theme.SmallSize, Theme.TextMuted);
+            if (Widgets.Button("Off##ov-boost", !gpuBoost && settings.Sharpness <= 0.005f ? ButtonKind.Primary : ButtonKind.Secondary))
+                settingsStore.Save(settings with { GpuBoostEnabled = false, Sharpness = 0f });
+            ImGui.SameLine();
+            if (Widgets.Button("Soft##ov-boost", gpuBoost && MathF.Abs(settings.Sharpness - 0.35f) < 0.01f ? ButtonKind.Primary : ButtonKind.Secondary))
+                settingsStore.Save(settings with { GpuBoostEnabled = true, Sharpness = 0.35f, Deband = 0.15f, Contrast = 0.08f, Vibrance = 0.12f });
+            ImGui.SameLine();
+            if (Widgets.Button("Balanced##ov-boost", gpuBoost && MathF.Abs(settings.Sharpness - 0.65f) < 0.01f ? ButtonKind.Primary : ButtonKind.Secondary))
+                settingsStore.Save(settings with { GpuBoostEnabled = true, Sharpness = 0.65f, Deband = 0.25f, Contrast = 0.15f, Vibrance = 0.20f });
+            ImGui.SameLine();
+            if (Widgets.Button("Max##ov-boost", gpuBoost && MathF.Abs(settings.Sharpness - 1.00f) < 0.01f ? ButtonKind.Primary : ButtonKind.Secondary))
+                settingsStore.Save(settings with { GpuBoostEnabled = true, Sharpness = 1.00f, Deband = 0.40f, Contrast = 0.25f, Vibrance = 0.32f });
+
             var sharpPercent = (int)MathF.Round(Math.Clamp(settings.Sharpness, 0f, 1f) * 100);
             Widgets.Text($"Sharpening (CAS): {sharpPercent.ToString(CultureInfo.InvariantCulture)}%", Theme.SmallSize, Theme.TextMuted);
             ImGui.SetNextItemWidth(Widgets.Fill);
             if (ImGui.SliderInt("##stream-sharp", ref sharpPercent, 0, 100, "%d%%"))
                 settingsStore.Save(settings with { Sharpness = sharpPercent / 100f });
+
+            if (gpuBoost)
+            {
+                var debandPercent = (int)MathF.Round(Math.Clamp(settings.Deband, 0f, 1f) * 100);
+                Widgets.Text($"Debanding: {debandPercent.ToString(CultureInfo.InvariantCulture)}%", Theme.SmallSize, Theme.TextMuted);
+                ImGui.SetNextItemWidth(Widgets.Fill);
+                if (ImGui.SliderInt("##stream-deband", ref debandPercent, 0, 100, "%d%%"))
+                    settingsStore.Save(settings with { Deband = debandPercent / 100f });
+
+                var contrastPercent = (int)MathF.Round(Math.Clamp(settings.Contrast, 0f, 1f) * 100);
+                Widgets.Text($"Contrast: {contrastPercent.ToString(CultureInfo.InvariantCulture)}%", Theme.SmallSize, Theme.TextMuted);
+                ImGui.SetNextItemWidth(Widgets.Fill);
+                if (ImGui.SliderInt("##stream-contrast", ref contrastPercent, 0, 100, "%d%%"))
+                    settingsStore.Save(settings with { Contrast = contrastPercent / 100f });
+
+                var vibrancePercent = (int)MathF.Round(Math.Clamp(settings.Vibrance, 0f, 1f) * 100);
+                Widgets.Text($"Vibrance: {vibrancePercent.ToString(CultureInfo.InvariantCulture)}%", Theme.SmallSize, Theme.TextMuted);
+                ImGui.SetNextItemWidth(Widgets.Fill);
+                if (ImGui.SliderInt("##stream-vibrance", ref vibrancePercent, 0, 100, "%d%%"))
+                    settingsStore.Save(settings with { Vibrance = vibrancePercent / 100f });
+            }
 
             var volPercent = (int)MathF.Round(settings.AudioVolume * 100);
             Widgets.Text($"Volume: {volPercent.ToString(CultureInfo.InvariantCulture)}%", Theme.SmallSize, Theme.TextMuted);

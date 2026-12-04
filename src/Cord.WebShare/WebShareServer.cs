@@ -465,12 +465,12 @@ public sealed class WebShareServer : IAsyncDisposable
             {
                 if (!enqueued)
                 {
-                    _callbacks.OnActiveControllerNetworkSignal(queueOverflow: true, queueDepth: 6, rttMs: -1, decodeQueueDepth: -1);
+                    _callbacks.OnActiveControllerNetworkSignal(queueOverflow: true, queueDepth: 24, rttMs: -1, decodeQueueDepth: -1);
                 }
                 else
                 {
                     var depth = client.VideoQueueDepth;
-                    if (depth >= 4)
+                    if (depth >= 12)
                     {
                         var now = Environment.TickCount64;
                         var prev = Volatile.Read(ref _lastBackpressureSignalTicks);
@@ -652,6 +652,7 @@ public sealed class WebShareServer : IAsyncDisposable
             }
 
             tcp.NoDelay = true;
+            tcp.SendBufferSize = 512 * 1024;
             _ = Task.Run(() => HandleTcpClientAsync(tcp, cancellationToken), CancellationToken.None);
         }
     }
@@ -1716,7 +1717,7 @@ public sealed class WebShareServer : IAsyncDisposable
         private readonly Channel<OutgoingMessage> _priority = Channel.CreateBounded<OutgoingMessage>(
             new BoundedChannelOptions(64) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
         private readonly Channel<byte[]> _video = Channel.CreateBounded<byte[]>(
-            new BoundedChannelOptions(6) { FullMode = BoundedChannelFullMode.Wait, SingleReader = true });
+            new BoundedChannelOptions(24) { FullMode = BoundedChannelFullMode.Wait, SingleReader = true });
         private readonly SemaphoreSlim _signal = new(0);
         private readonly CancellationTokenSource _stop = new();
         private volatile bool _awaitingKeyframe = true;
@@ -1787,6 +1788,17 @@ public sealed class WebShareServer : IAsyncDisposable
             if (_video.Writer.TryWrite(packet))
             {
                 ReleaseSignal();
+                return true;
+            }
+
+            while (_video.Reader.TryRead(out _))
+            {
+            }
+
+            if (isKeyframe && _video.Writer.TryWrite(packet))
+            {
+                ReleaseSignal();
+                _awaitingKeyframe = false;
                 return true;
             }
 

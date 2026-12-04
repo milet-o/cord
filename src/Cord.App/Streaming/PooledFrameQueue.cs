@@ -32,25 +32,27 @@ internal sealed class PooledFrameQueue : IDisposable
         _queue = new Queue<PooledVideoFrame>(capacity);
     }
 
-    public void EnqueueCopy(ReadOnlySpan<byte> data, byte[]? header)
+    public bool EnqueueCopy(ReadOnlySpan<byte> data, byte[]? header)
     {
         var rented = ArrayPool<byte>.Shared.Rent(data.Length);
         data.CopyTo(rented);
         var item = new PooledVideoFrame(rented, data.Length, header, Stopwatch.GetTimestamp());
 
         var signaled = false;
+        var overflowed = false;
         PooledVideoFrame dropped = default;
         lock (_lock)
         {
             if (_completed || _disposed)
             {
                 item.Return();
-                return;
+                return true;
             }
 
             if (_queue.Count == _capacity)
             {
                 dropped = _queue.Dequeue();
+                overflowed = true;
             }
             else
             {
@@ -65,6 +67,27 @@ internal sealed class PooledFrameQueue : IDisposable
 
         if (signaled)
             _signal.Release();
+
+        return !overflowed;
+    }
+
+    public void Clear()
+    {
+        List<PooledVideoFrame>? cleared = null;
+        lock (_lock)
+        {
+            if (_queue.Count > 0)
+            {
+                cleared = [.. _queue];
+                _queue.Clear();
+            }
+        }
+
+        if (cleared is not null)
+        {
+            foreach (var item in cleared)
+                item.Return();
+        }
     }
 
     public bool TryDequeue(out PooledVideoFrame frame)

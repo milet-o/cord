@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Cord — Remote Play</title>
   <link id="faviconLink" rel="icon" type="image/png" />
   <style>
@@ -435,6 +435,200 @@
     .corner-adaptive { color: #28B872; font-weight: 700; }
     .corner-adaptive.throttled { color: #E09F1F; }
     .corner-boost { color: #5B92FF; font-weight: 700; }
+
+    .ctrl-toolbar {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+      margin-bottom: 10px;
+    }
+    .ctrl-sens-row {
+      display: flex; align-items: center; gap: 10px;
+      font-size: 12px; color: var(--muted); margin-bottom: 10px;
+    }
+    .ctrl-sens-row input[type="range"] { flex: 1; }
+    .ctrl-sens-row strong { color: var(--text); font-family: var(--mono); min-width: 36px; text-align: right; }
+
+    /* Multi-touch Mobile DualSense overlay */
+    .mobile-top-bar {
+      position: fixed;
+      top: max(6px, env(safe-area-inset-top, 0px));
+      left: 50%; transform: translateX(-50%);
+      z-index: 27;
+      display: none; align-items: center; gap: 4px;
+      padding: 3px 6px; border-radius: 999px;
+      background: rgba(15, 17, 20, 0.52);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(6px);
+      user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+    }
+    .stream-view.active .mobile-top-bar.visible { display: flex; }
+    .mobile-pill-btn {
+      position: static !important;
+      height: 26px; min-width: 34px; padding: 0 8px !important;
+      border-radius: 999px !important; font-size: 11px !important; font-weight: 700;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #E6E8EC; box-shadow: none; backdrop-filter: none;
+      opacity: 0.85;
+    }
+    .mobile-pill-btn.pressed, .mobile-pill-btn:active {
+      opacity: 1;
+      background: rgba(27, 100, 242, 0.72);
+      border-color: #7AA8FF;
+    }
+    .hud-mobile-head {
+      display: none; grid-column: 1 / -1;
+      align-items: center; justify-content: space-between; gap: 8px;
+      padding-bottom: 8px; margin-bottom: 2px;
+      border-bottom: 1px solid #242934;
+      font-size: 11.5px; color: #969DA9;
+      font-family: var(--mono); font-variant-numeric: tabular-nums;
+    }
+
+    .touch-overlay {
+      position: fixed; inset: 0; z-index: 22;
+      display: none; pointer-events: none;
+      user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+    }
+    .stream-view.active .touch-overlay.enabled { display: block; }
+    .touch-left-zone {
+      position: absolute; left: 0; bottom: 0; width: 45%; height: 68%;
+      pointer-events: auto; touch-action: none; background: transparent;
+      z-index: 1;
+    }
+    .touch-look-pad {
+      position: absolute; top: 44px; right: 0; bottom: 0; left: 45%;
+      pointer-events: auto; touch-action: none;
+      background: transparent;
+      z-index: 1;
+    }
+    .touch-stick-base {
+      position: absolute;
+      width: 112px; height: 112px; border-radius: 50%;
+      background: rgba(20, 23, 28, 0.28);
+      border: 1.5px solid rgba(255, 255, 255, 0.18);
+      pointer-events: auto; touch-action: none;
+      display: flex; align-items: center; justify-content: center;
+      opacity: 0.42; transition: opacity 0.12s ease;
+      z-index: 2;
+    }
+    .touch-stick-base.active { opacity: 0.90; }
+    #touchStickL {
+      left: max(22px, env(safe-area-inset-left, 0px));
+      bottom: max(22px, env(safe-area-inset-bottom, 0px));
+      pointer-events: none;
+    }
+    #touchStickR {
+      right: calc(164px + env(safe-area-inset-right, 0px));
+      bottom: max(22px, env(safe-area-inset-bottom, 0px));
+      width: 92px; height: 92px;
+    }
+    .touch-stick-knob {
+      width: 46px; height: 46px; border-radius: 50%;
+      background: rgba(242, 243, 245, 0.42);
+      border: 1.5px solid rgba(255, 255, 255, 0.62);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+      pointer-events: none;
+      transform: translate3d(0, 0, 0);
+    }
+    #touchStickR .touch-stick-knob { width: 38px; height: 38px; }
+    .touch-btn {
+      position: absolute; pointer-events: auto; touch-action: none;
+      display: flex; align-items: center; justify-content: center;
+      font-family: "Inter", sans-serif; font-weight: 700; color: #F2F3F5;
+      background: rgba(20, 23, 28, 0.44);
+      border: 1.5px solid rgba(255, 255, 255, 0.22);
+      box-shadow: 0 3px 8px rgba(0, 0, 0, 0.32);
+      padding: 0; opacity: 0.45;
+      transition: transform 0.05s ease, background 0.05s ease, opacity 0.08s ease;
+      z-index: 3;
+    }
+    .touch-btn.pressed {
+      opacity: 0.92;
+      transform: scale(0.92);
+      background: rgba(27, 100, 242, 0.72);
+      border-color: #7AA8FF;
+    }
+    .touch-face { width: 46px; height: 46px; border-radius: 50%; font-size: 17px; }
+    .touch-face.tri { right: calc(64px + env(safe-area-inset-right, 0px)); bottom: calc(122px + env(safe-area-inset-bottom, 0px)); color: #38D9A9; }
+    .touch-face.cir { right: calc(14px + env(safe-area-inset-right, 0px)); bottom: calc(72px + env(safe-area-inset-bottom, 0px)); color: #FF7878; }
+    .touch-face.crs { right: calc(64px + env(safe-area-inset-right, 0px)); bottom: calc(22px + env(safe-area-inset-bottom, 0px)); color: #7AA8FF; }
+    .touch-face.sqr { right: calc(114px + env(safe-area-inset-right, 0px)); bottom: calc(72px + env(safe-area-inset-bottom, 0px)); color: #E599F7; }
+
+    .touch-dpad { width: 38px; height: 38px; border-radius: 9px; font-size: 14px; }
+    .touch-dpad.up { left: calc(56px + env(safe-area-inset-left, 0px)); top: calc(96px + env(safe-area-inset-top, 0px)); }
+    .touch-dpad.down { left: calc(56px + env(safe-area-inset-left, 0px)); top: calc(172px + env(safe-area-inset-top, 0px)); }
+    .touch-dpad.left { left: calc(18px + env(safe-area-inset-left, 0px)); top: calc(134px + env(safe-area-inset-top, 0px)); }
+    .touch-dpad.right { left: calc(94px + env(safe-area-inset-left, 0px)); top: calc(134px + env(safe-area-inset-top, 0px)); }
+
+    .touch-shoulder { height: 36px; border-radius: 12px; font-size: 12.5px; }
+    .touch-l2 { left: calc(16px + env(safe-area-inset-left, 0px)); top: calc(44px + env(safe-area-inset-top, 0px)); width: 66px; }
+    .touch-l1 { left: calc(90px + env(safe-area-inset-left, 0px)); top: calc(44px + env(safe-area-inset-top, 0px)); width: 58px; }
+    .touch-r2 { right: calc(16px + env(safe-area-inset-right, 0px)); top: calc(44px + env(safe-area-inset-top, 0px)); width: 66px; }
+    .touch-r1 { right: calc(90px + env(safe-area-inset-right, 0px)); top: calc(44px + env(safe-area-inset-top, 0px)); width: 58px; }
+
+    .touch-thumb-btn {
+      width: 40px; height: 26px; border-radius: 999px; font-size: 11px;
+      bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    }
+    .touch-l3 { left: calc(146px + env(safe-area-inset-left, 0px)); }
+    .touch-r3 { right: calc(266px + env(safe-area-inset-right, 0px)); }
+
+    .portrait-hint {
+      position: fixed; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%);
+      z-index: 23; padding: 5px 12px; border-radius: 99px;
+      background: rgba(15, 17, 20, 0.78); border: 1px solid #2A2F3A;
+      color: #969DA9; font-size: 11px; pointer-events: none; display: none;
+      white-space: nowrap;
+    }
+    @media (orientation: portrait) and (pointer: coarse) {
+      .stream-view.active .portrait-hint.show { display: block; }
+      .stream-view {
+        align-items: flex-start;
+        padding-top: calc(env(safe-area-inset-top, 0px) + 40px);
+      }
+      .stream-view canvas {
+        width: 100%; height: auto; max-height: 40vh;
+      }
+      .touch-left-zone { top: 44vh; height: auto; bottom: 0; width: 48%; }
+      .touch-look-pad { top: 44vh; left: 48%; bottom: 0; }
+      .touch-shoulder { top: calc(44vh + 8px); }
+      .touch-dpad.up { top: calc(44vh + 56px); left: 48px; }
+      .touch-dpad.left { top: calc(44vh + 92px); left: 12px; }
+      .touch-dpad.right { top: calc(44vh + 92px); left: 84px; }
+      .touch-dpad.down { top: calc(44vh + 128px); left: 48px; }
+      #touchStickL { left: 18px; bottom: max(18px, env(safe-area-inset-bottom, 0px)); }
+      #touchStickR { right: 120px; bottom: max(18px, env(safe-area-inset-bottom, 0px)); width: 84px; height: 84px; }
+      .touch-face { width: 42px; height: 42px; font-size: 16px; }
+      .touch-face.tri { right: 54px; bottom: calc(146px + env(safe-area-inset-bottom, 0px)); }
+      .touch-face.cir { right: 10px; bottom: calc(102px + env(safe-area-inset-bottom, 0px)); }
+      .touch-face.sqr { right: 98px; bottom: calc(102px + env(safe-area-inset-bottom, 0px)); }
+      .touch-face.crs { right: 54px; bottom: calc(58px + env(safe-area-inset-bottom, 0px)); }
+      .touch-l3 { left: 140px; }
+      .touch-r3 { right: 144px; bottom: calc(114px + env(safe-area-inset-bottom, 0px)); }
+    }
+    @media (max-width: 900px), (pointer: coarse) {
+      #cornerStats, #partyOverlay { display: none !important; }
+      .hud {
+        top: 50%; left: 50%; transform: translate(-50%, -50%);
+        width: min(340px, 90vw); max-width: 92vw;
+        display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+        padding: 14px; border-radius: 14px;
+        background: rgba(15, 17, 20, 0.95);
+        box-shadow: 0 18px 42px rgba(0, 0, 0, 0.65);
+        z-index: 32;
+      }
+      .hud.hidden { display: none; }
+      .hud-mobile-head { display: flex; }
+      .hud .vol-wrap { grid-column: 1 / -1; justify-content: space-between; }
+      .hud .vol-slider { flex: 1; width: auto !important; }
+      .hud button { width: 100%; padding: 8px 10px; font-size: 12px; }
+      #mouseStickBtn, #kbdPresetHudBtn { display: none; }
+    }
+    @media (max-width: 640px), (pointer: coarse) {
+      .console-hero { height: 88px; margin-bottom: 10px; }
+      .card { padding: 14px; }
+      #kbdPresetRow [data-kbd-preset], #kbdLegend { display: none; }
+    }
   </style>
 </head>
 <body>
@@ -651,22 +845,20 @@
 
         <section class="card">
           <div class="card-header">
-            <span class="card-title">Controles</span>
+            <span class="card-title">Controles (PC + Celular)</span>
           </div>
-          <div id="gamepadStatus" class="muted-note" style="margin-bottom:10px;">Nenhum controle detectado ainda. Conecte um controle USB/Bluetooth e aperte qualquer botão.</div>
-          <div class="kbd-grid">
-            <span class="kbd-item"><kbd>WASD</kbd> Esq.</span>
-            <span class="kbd-item"><kbd>IJKL</kbd> / Mouse Dir.</span>
-            <span class="kbd-item"><kbd>Setas</kbd> D-pad</span>
-            <span class="kbd-item"><kbd>Enter</kbd> X</span>
-            <span class="kbd-item"><kbd>Backspace</kbd> O</span>
-            <span class="kbd-item"><kbd>Espaço</kbd> Quad.</span>
-            <span class="kbd-item"><kbd>Tab</kbd> Triâng.</span>
-            <span class="kbd-item"><kbd>Q</kbd><kbd>E</kbd> L1/R1</span>
-            <span class="kbd-item"><kbd>1</kbd><kbd>3</kbd> L2/R2</span>
-            <span class="kbd-item"><kbd>O</kbd> Options</span>
-            <span class="kbd-item"><kbd>P</kbd> PS</span>
+          <div id="gamepadStatus" class="muted-note" style="margin-bottom:8px;">Nenhum controle detectado ainda. Conecte um controle USB/Bluetooth ou use teclado/mouse/touch.</div>
+          <div id="kbdPresetRow" class="ctrl-toolbar">
+            <button type="button" class="btn-ghost" data-kbd-preset="gta5">GTA V (PC)</button>
+            <button type="button" class="btn-ghost" data-kbd-preset="classic">Padrão Cord</button>
+            <button type="button" id="lobbyTouchModeBtn" class="btn-ghost" title="Exibir controles virtuais na tela para celular/tablet">Touch Celular: Auto</button>
           </div>
+          <div class="ctrl-sens-row">
+            <span>Sensibilidade da Câmera</span>
+            <input id="mouseSensSlider" type="range" min="20" max="500" value="100" />
+            <strong id="mouseSensVal">1.0x</strong>
+          </div>
+          <div id="kbdLegend" class="kbd-grid"></div>
         </section>
       </div>
     </div>
@@ -674,6 +866,48 @@
 
   <section id="streamView" class="stream-view">
     <canvas id="videoCanvas" width="1920" height="1080"></canvas>
+
+    <div id="mobileTopBar" class="mobile-top-bar" aria-label="Menu rápido celular">
+      <button type="button" class="touch-btn mobile-pill-btn" data-btn="13">Share</button>
+      <button type="button" class="touch-btn mobile-pill-btn" data-btn="14">Pad</button>
+      <button type="button" class="touch-btn mobile-pill-btn" data-btn="15">PS</button>
+      <button type="button" class="touch-btn mobile-pill-btn" data-btn="12">Opt</button>
+      <button id="mobileFsBtn" type="button" class="mobile-pill-btn" title="Tela cheia paisagem">⛶</button>
+      <button id="mobileMenuBtn" type="button" class="mobile-pill-btn" title="Abrir menu e ajustes">⚙</button>
+    </div>
+
+    <div id="touchOverlay" class="touch-overlay" aria-label="Controle Touch">
+      <div id="touchLeftZone" class="touch-left-zone"></div>
+      <div id="touchLookPad" class="touch-look-pad"></div>
+
+      <button type="button" class="touch-btn touch-shoulder touch-l2" data-trigger="l2">L2</button>
+      <button type="button" class="touch-btn touch-shoulder touch-l1" data-btn="8">L1</button>
+      <button type="button" class="touch-btn touch-shoulder touch-r1" data-btn="9">R1</button>
+      <button type="button" class="touch-btn touch-shoulder touch-r2" data-trigger="r2">R2</button>
+
+      <button type="button" class="touch-btn touch-dpad up" data-btn="6">▲</button>
+      <button type="button" class="touch-btn touch-dpad down" data-btn="7">▼</button>
+      <button type="button" class="touch-btn touch-dpad left" data-btn="4">◀</button>
+      <button type="button" class="touch-btn touch-dpad right" data-btn="5">▶</button>
+
+      <div id="touchStickL" class="touch-stick-base">
+        <div class="touch-stick-knob"></div>
+      </div>
+
+      <div id="touchStickR" class="touch-stick-base">
+        <div class="touch-stick-knob"></div>
+      </div>
+
+      <button type="button" class="touch-btn touch-face tri" data-btn="3">△</button>
+      <button type="button" class="touch-btn touch-face cir" data-btn="1">◯</button>
+      <button type="button" class="touch-btn touch-face crs" data-btn="0">✕</button>
+      <button type="button" class="touch-btn touch-face sqr" data-btn="2">□</button>
+
+      <button type="button" class="touch-btn touch-thumb-btn touch-l3" data-btn="10">L3</button>
+      <button type="button" class="touch-btn touch-thumb-btn touch-r3" data-btn="11">R3</button>
+    </div>
+
+    <div id="portraitHint" class="portrait-hint">Gire para horizontal ou toque ⛶</div>
 
     <div id="cornerStats" class="corner-stats">
       <span id="cornerMsDot" class="ms-dot"></span>
@@ -700,6 +934,10 @@
     </aside>
 
     <div id="hud" class="hud">
+      <div class="hud-mobile-head">
+        <span id="hudMobileStats">— ms · 0 fps · 0.0 Mbps</span>
+        <button id="hudCloseBtn" class="btn-ghost" type="button" style="width:auto;padding:4px 10px;">✕ Fechar</button>
+      </div>
       <div class="vol-wrap">
         <button id="audioBtn" class="btn-ghost" type="button">Som</button>
         <input id="volSlider" class="vol-slider" type="range" min="0" max="100" value="100" title="Volume" />
@@ -707,6 +945,8 @@
       <button id="gpuBoostBtn" class="btn-ghost" type="button" title="Nitidez e upscale via placa de vídeo (WebGL2)">GPU Boost: OFF</button>
       <button id="frameGenBtn" class="btn-ghost" type="button" title="Alternar Frame Generation na GPU do navegador (F7)">Frame Gen: OFF</button>
       <button id="mouseStickBtn" class="btn-ghost" type="button" title="Usar mouse como analógico direito (Esc solta)">Mouse: OFF</button>
+      <button id="kbdPresetHudBtn" class="btn-ghost" type="button" title="Alternar mapeamento de teclado (GTA V PC / Padrão Cord)">Teclas: GTA V</button>
+      <button id="touchToggleBtn" class="btn-ghost" type="button" title="Mostrar ou ocultar controle virtual Touch para celular">Touch: Auto</button>
       <button id="clipBtn" class="btn-ghost" type="button" title="Salvar últimos 30s no host">Clipe 30s</button>
       <button id="psBtn" class="btn-ghost" type="button">Botão PS</button>
       <button id="unlockPsBtn" class="btn-ghost" type="button" style="display:none;">Destravar PS</button>
@@ -881,6 +1121,24 @@
     const fgStatusNote = document.getElementById("fgStatusNote");
     const gpuBoostBackendNote = document.getElementById("gpuBoostBackendNote");
     const mouseStickBtn = document.getElementById("mouseStickBtn");
+    const kbdPresetHudBtn = document.getElementById("kbdPresetHudBtn");
+    const touchToggleBtn = document.getElementById("touchToggleBtn");
+    const lobbyTouchModeBtn = document.getElementById("lobbyTouchModeBtn");
+    const mouseSensSlider = document.getElementById("mouseSensSlider");
+    const mouseSensVal = document.getElementById("mouseSensVal");
+    const kbdLegendEl = document.getElementById("kbdLegend");
+    const kbdPresetButtons = Array.from(document.querySelectorAll("[data-kbd-preset]"));
+    const touchOverlayEl = document.getElementById("touchOverlay");
+    const touchLeftZoneEl = document.getElementById("touchLeftZone");
+    const touchLookPadEl = document.getElementById("touchLookPad");
+    const touchStickLEl = document.getElementById("touchStickL");
+    const touchStickREl = document.getElementById("touchStickR");
+    const mobileTopBarEl = document.getElementById("mobileTopBar");
+    const mobileFsBtn = document.getElementById("mobileFsBtn");
+    const mobileMenuBtn = document.getElementById("mobileMenuBtn");
+    const hudMobileStatsEl = document.getElementById("hudMobileStats");
+    const hudCloseBtn = document.getElementById("hudCloseBtn");
+    const portraitHintEl = document.getElementById("portraitHint");
     const clipBtn = document.getElementById("clipBtn");
     const psBtn = document.getElementById("psBtn");
     const unlockPsBtn = document.getElementById("unlockPsBtn");
@@ -935,18 +1193,36 @@
     let lastNonIdleInputMs = 0;
     let lastResumeKeyframeMs = 0;
     let hudTimer = null;
+    let portraitHintTimer = null;
     let bannerTimer = null;
     let psPulseUntil = 0;
     let lastSentInput = new Uint8Array(15);
+    const idleInputBuf = new Uint8Array(15);
+    idleInputBuf[0] = 0x10;
     let lastInputSendMs = 0;
 
     let mouseLookEnabled = false;
-    let mouseVelX = 0;
-    let mouseVelY = 0;
+    let mouseAccumX = 0;
+    let mouseAccumY = 0;
+    let lastMouseMoveMs = 0;
+    let smoothMouseX = 0;
+    let smoothMouseY = 0;
+    let smoothTouchCamX = 0;
+    let smoothTouchCamY = 0;
+    let lastCamSampleMs = 0;
+    let hasConnectedGamepad = false;
     let mouseDownLeft = false;
+    let mouseDownMiddle = false;
     let mouseDownRight = false;
+    let mouseSens = parseFloat(localStorage.getItem("cord_mouse_sens") || "1.0");
+    if (Number.isNaN(mouseSens)) mouseSens = 1.0;
+    mouseSens = Math.max(0.2, Math.min(5.0, mouseSens));
+    let activeKbdPreset = localStorage.getItem("cord_kbd_preset") === "classic" ? "classic" : "gta5";
+    let touchMode = localStorage.getItem("cord_touch_mode") || "auto"; // "auto" | "on" | "off"
+    if (touchMode !== "on" && touchMode !== "off") touchMode = "auto";
 
     let cooldownEndsAt = 0;
+    let cooldownTotalMs = 9000;
     let cooldownReadyUntil = 0;
     const rttSamples = [];
     let measuredMbps = null;
@@ -1190,11 +1466,17 @@
       let altDupWindow = [];
       let fgStatusText = "Frame Gen desligado";
       let rafHandle = 0;
-      let pendingFrame = null;
+      const frameQueue = [];
 
       function closeVideoFrameSafe(frame) {
         if (frame) {
           try { frame.close(); } catch {}
+        }
+      }
+
+      function clearFrameQueue() {
+        while (frameQueue.length > 0) {
+          closeVideoFrameSafe(frameQueue.shift());
         }
       }
 
@@ -1203,7 +1485,7 @@
         antialias: false,
         depth: false,
         stencil: false,
-        preserveDrawingBuffer: true,
+        preserveDrawingBuffer: false,
         powerPreference: "high-performance"
       });
 
@@ -1246,6 +1528,16 @@
           setRenderActive() {}
         };
       }
+
+      const fsPassthrough = `#version 300 es
+        precision highp float;
+        uniform sampler2D uSrc;
+        in vec2 vUv;
+        out vec4 fragColor;
+        void main() {
+          fragColor = texture(uSrc, vUv);
+        }
+      `;
 
       const vsScreen = `#version 300 es
         out vec2 vUv;
@@ -1734,6 +2026,8 @@
       }
 
       const program = createProgram(vsScreen, fsSource);
+      const progPassthrough = createProgram(vsScreen, fsPassthrough);
+      const locPassSrc = gl.getUniformLocation(progPassthrough, "uSrc");
       const progLuma = createProgram(vsFbo, fsLuma);
       const progDownsample = createProgram(vsFbo, fsDownsample);
       const progMad = createProgram(vsFbo, fsMad);
@@ -1744,57 +2038,83 @@
       const vao = gl.createVertexArray();
       gl.bindVertexArray(vao);
 
+      const dummyTex = createTex(gl.NEAREST);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
+
       let texStaging = null;
       let currFbo = null;
       let prevFbo = null;
-
-      function ensureVideoFbos(w, h) {
-        if (currFbo && prevFbo && texStaging && allocVideoW === w && allocVideoH === h) return;
-        if (texStaging) gl.deleteTexture(texStaging);
-        deleteFboTarget(currFbo);
-        deleteFboTarget(prevFbo);
-        allocVideoW = w;
-        allocVideoH = h;
-
-        texStaging = createTex(gl.LINEAR);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-        currFbo = createFboTarget(w, h, false);
-        prevFbo = createFboTarget(w, h, false);
-        hasCurr = false;
-        hasPrev = false;
-        hasPrevFlow = false;
-      }
-
-      ensureVideoFbos(srcW, srcH);
 
       const L1_W = 400, L1_H = 225;
       const L2_W = 200, L2_H = 112;
       const L3_W = 100, L3_H = 56;
 
-      let currLuma = [createFboTarget(L1_W, L1_H), createFboTarget(L2_W, L2_H), createFboTarget(L3_W, L3_H)];
-      let prevLuma = [createFboTarget(L1_W, L1_H), createFboTarget(L2_W, L2_H), createFboTarget(L3_W, L3_H)];
-      let scratchLuma = [createFboTarget(L1_W, L1_H), createFboTarget(L2_W, L2_H), createFboTarget(L3_W, L3_H)];
-
-      let cadenceCurr = createFboTarget(1, 1, false, true);
-      let cadencePrev = createFboTarget(1, 1, false, true);
-      const madPbo = [gl.createBuffer(), gl.createBuffer()];
-      for (const pbo of madPbo) {
-        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
-        gl.bufferData(gl.PIXEL_PACK_BUFFER, 4, gl.STREAM_READ);
-      }
-      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      let fgResourcesAllocated = false;
+      let currLuma = null;
+      let prevLuma = null;
+      let scratchLuma = null;
+      let cadenceCurr = null;
+      let cadencePrev = null;
+      let madPbo = null;
       const madSync = [null, null];
       const madReadBuf = new Uint8Array(4);
       let pboWriteIdx = 0;
+      let flowFwd3 = null, flowFwd2 = null, flowFwd1 = null;
+      let flowBwd3 = null, flowBwd2 = null, flowBwd1 = null;
+      let flowSmooth = null, prevFlowSmooth = null;
 
-      const flowFwd3 = createFboTarget(L3_W, L3_H, useHalfFloatFlow);
-      const flowFwd2 = createFboTarget(L2_W, L2_H, useHalfFloatFlow);
-      const flowFwd1 = createFboTarget(L1_W, L1_H, useHalfFloatFlow);
-      const flowBwd3 = createFboTarget(L3_W, L3_H, useHalfFloatFlow);
-      const flowBwd2 = createFboTarget(L2_W, L2_H, useHalfFloatFlow);
-      const flowBwd1 = createFboTarget(L1_W, L1_H, useHalfFloatFlow);
-      let flowSmooth = createFboTarget(L1_W, L1_H, useHalfFloatFlow);
-      let prevFlowSmooth = createFboTarget(L1_W, L1_H, useHalfFloatFlow);
+      function ensureVideoFbos(w, h) {
+        const needFg = frameGen.mode !== "off";
+        const hasCurrMatch = currFbo && allocVideoW === w && allocVideoH === h;
+        const hasFgMatch = !needFg || (prevFbo && texStaging && hasCurrMatch);
+        if (hasCurrMatch && hasFgMatch) return;
+
+        if (!hasCurrMatch) {
+          deleteFboTarget(currFbo);
+          currFbo = createFboTarget(w, h, false);
+          allocVideoW = w;
+          allocVideoH = h;
+          hasCurr = false;
+          hasPrev = false;
+          hasPrevFlow = false;
+        }
+
+        if (needFg && (!prevFbo || !texStaging || !hasCurrMatch)) {
+          if (texStaging) gl.deleteTexture(texStaging);
+          deleteFboTarget(prevFbo);
+          texStaging = createTex(gl.LINEAR);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+          prevFbo = createFboTarget(w, h, false);
+          hasPrev = false;
+          hasPrevFlow = false;
+        }
+      }
+
+      function ensureFrameGenFbos() {
+        if (fgResourcesAllocated) return;
+        fgResourcesAllocated = true;
+        currLuma = [createFboTarget(L1_W, L1_H), createFboTarget(L2_W, L2_H), createFboTarget(L3_W, L3_H)];
+        prevLuma = [createFboTarget(L1_W, L1_H), createFboTarget(L2_W, L2_H), createFboTarget(L3_W, L3_H)];
+        scratchLuma = [createFboTarget(L1_W, L1_H), createFboTarget(L2_W, L2_H), createFboTarget(L3_W, L3_H)];
+        cadenceCurr = createFboTarget(1, 1, false, true);
+        cadencePrev = createFboTarget(1, 1, false, true);
+        madPbo = [gl.createBuffer(), gl.createBuffer()];
+        for (const pbo of madPbo) {
+          gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
+          gl.bufferData(gl.PIXEL_PACK_BUFFER, 4, gl.STREAM_READ);
+        }
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+        flowFwd3 = createFboTarget(L3_W, L3_H, useHalfFloatFlow);
+        flowFwd2 = createFboTarget(L2_W, L2_H, useHalfFloatFlow);
+        flowFwd1 = createFboTarget(L1_W, L1_H, useHalfFloatFlow);
+        flowBwd3 = createFboTarget(L3_W, L3_H, useHalfFloatFlow);
+        flowBwd2 = createFboTarget(L2_W, L2_H, useHalfFloatFlow);
+        flowBwd1 = createFboTarget(L1_W, L1_H, useHalfFloatFlow);
+        flowSmooth = createFboTarget(L1_W, L1_H, useHalfFloatFlow);
+        prevFlowSmooth = createFboTarget(L1_W, L1_H, useHalfFloatFlow);
+      }
+
+      ensureVideoFbos(srcW, srcH);
 
       gl.useProgram(program);
       const uTexPrev = gl.getUniformLocation(program, "uTexPrev");
@@ -2045,6 +2365,17 @@
         }
         gl.viewport(vpX, vpY, vpW, vpH);
 
+        if (fgModeInt === 0 && !boostIsActive()) {
+          gl.useProgram(progPassthrough);
+          gl.bindVertexArray(vao);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, currFbo.tex);
+          gl.uniform1i(locPassSrc, 0);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+          needsRedraw = false;
+          return;
+        }
+
         gl.useProgram(program);
         gl.bindVertexArray(vao);
         gl.activeTexture(gl.TEXTURE0);
@@ -2052,9 +2383,9 @@
         gl.activeTexture(gl.TEXTURE1);
         gl.bindTexture(gl.TEXTURE_2D, currFbo.tex);
         gl.activeTexture(gl.TEXTURE2);
-        gl.bindTexture(gl.TEXTURE_2D, flowSmooth.tex);
+        gl.bindTexture(gl.TEXTURE_2D, flowSmooth ? flowSmooth.tex : dummyTex);
         gl.activeTexture(gl.TEXTURE3);
-        gl.bindTexture(gl.TEXTURE_2D, cadenceCurr.tex);
+        gl.bindTexture(gl.TEXTURE_2D, cadenceCurr ? cadenceCurr.tex : dummyTex);
         gl.uniform2f(uTexel, 1 / Math.max(1, srcW), 1 / Math.max(1, srcH));
         gl.uniform1f(uEnabled, boostIsActive() ? 1 : 0);
         gl.uniform1f(uSharpness, gpuBoost.sharpness / 100);
@@ -2118,6 +2449,7 @@
             return;
           }
 
+          ensureFrameGenFbos();
           pollCadencePbo();
           uploadVideoToTexture(texStaging, frame);
           buildLumaPyramid(texStaging, scratchLuma);
@@ -2171,14 +2503,13 @@
         }
         lastRafMs = nowMs;
 
-        if (frameGen.mode !== "off") {
+        if (frameGen.mode !== "off" && fgResourcesAllocated) {
           pollCadencePbo();
         }
 
         let ingestedThisTick = false;
-        if (pendingFrame) {
-          const f = pendingFrame;
-          pendingFrame = null;
+        if (frameQueue.length > 0) {
+          const f = frameQueue.shift();
           ingestVideoFrame(f, nowMs);
           ingestedThisTick = true;
         }
@@ -2188,7 +2519,12 @@
 
         if (frameGen.vsync) {
           if (hasCurr) {
-            if (!canGenerate) {
+            if (frameGen.mode === "off") {
+              if (ingestedThisTick || needsRedraw) {
+                renderToCanvas(0, 0);
+                if (ingestedThisTick) fpsCounter++;
+              }
+            } else if (!canGenerate) {
               if (ingestedThisTick || needsRedraw) {
                 renderToCanvas(0, 0);
                 if (ingestedThisTick) fpsCounter++;
@@ -2252,12 +2588,13 @@
         },
         setRenderActive(active) {
           if (active) {
-            if (!frameGen.vsync && pendingFrame) {
-              const f = pendingFrame;
-              pendingFrame = null;
-              this.submitFrame(f);
+            if (!frameGen.vsync && frameQueue.length > 0) {
+              while (frameQueue.length > 0) {
+                this.submitFrame(frameQueue.shift());
+              }
             }
             if (frameGen.vsync || frameGen.mode !== "off") {
+              if (frameGen.mode !== "off") ensureFrameGenFbos();
               startRafIfNeeded();
             } else if (rafHandle) {
               cancelAnimationFrame(rafHandle);
@@ -2265,10 +2602,7 @@
             }
           } else {
             if (rafHandle) { cancelAnimationFrame(rafHandle); rafHandle = 0; }
-            if (pendingFrame) {
-              closeVideoFrameSafe(pendingFrame);
-              pendingFrame = null;
-            }
+            clearFrameQueue();
           }
           updateFgStatusLabel();
         },
@@ -2283,10 +2617,7 @@
           }
         },
         clearFrame() {
-          if (pendingFrame) {
-            closeVideoFrameSafe(pendingFrame);
-            pendingFrame = null;
-          }
+          clearFrameQueue();
           for (let i = 0; i < 2; i++) {
             if (madSync[i]) {
               gl.deleteSync(madSync[i]);
@@ -2317,12 +2648,13 @@
           srcW = w; srcH = h;
 
           if (frameGen.vsync) {
-            if (pendingFrame) closeVideoFrameSafe(pendingFrame);
-            pendingFrame = frame;
+            if (frameQueue.length >= 2) closeVideoFrameSafe(frameQueue.shift());
+            frameQueue.push(frame);
             startRafIfNeeded();
             return false;
           }
 
+          clearFrameQueue();
           const nowMs = performance.now();
           ingestVideoFrame(frame, nowMs);
           if (frameGen.mode === "off") {
@@ -2443,7 +2775,7 @@
 
     function restartInputLoop() {
       if (inputPollTimer) clearInterval(inputPollTimer);
-      inputPollTimer = setInterval(inputTick, frameGen.lowLatency ? 4 : 16);
+      inputPollTimer = setInterval(inputTick, frameGen.lowLatency ? 8 : 16);
     }
 
     function saveAndSyncFrameGen() {
@@ -2603,10 +2935,11 @@
       const remainingMs = cooldownEndsAt - now;
       if (remainingMs > 0) {
         const sec = Math.ceil(remainingMs / 1000);
-        const pct = Math.max(0, Math.min(100, ((5000 - remainingMs) / 5000) * 100));
+        const total = Math.max(9000, cooldownTotalMs);
+        const pct = Math.max(0, Math.min(100, ((total - remainingMs) / total) * 100));
         cooldownBoxEl.className = "cooldown-box";
         cooldownBoxEl.style.display = "block";
-        cooldownTextEl.textContent = `PS5 encerrando sessão anterior — pronto para conectar em ${sec}s. (Você já pode clicar em Conectar que ele entra assim que zerar.)`;
+        cooldownTextEl.textContent = `Aguardando o PS5 ficar pronto — liberado em ${sec}s. (Você já pode clicar em Conectar que ele entra assim que zerar.)`;
         cooldownFillEl.style.width = `${pct}%`;
         cooldownReadyUntil = now + 2500;
       } else if (cooldownEndsAt > 0 && now < cooldownReadyUntil) {
@@ -2781,10 +3114,12 @@
         cornerRoleEl.textContent = status.controllerAllowed === false ? "Controle travado pelo dono" : "Assistindo (somente leitura)";
         cornerRoleEl.className = "corner-role spectator";
         if (document.pointerLockElement === canvas) document.exitPointerLock();
+        clearTouchInputs?.();
       } else {
         cornerRoleEl.textContent = psLockedForMe ? "Jogando (PS travado)" : "Jogando";
         cornerRoleEl.className = "corner-role";
       }
+      syncTouchOverlayVisibility?.();
     }
 
     partyToggleBtn.addEventListener("click", () => {
@@ -2799,8 +3134,12 @@
       showLobbyError(status.error || "");
 
       if (typeof status.cooldownSeconds === "number" && status.cooldownSeconds > 0) {
-        const target = Date.now() + status.cooldownSeconds * 1000;
-        if (Math.abs(target - cooldownEndsAt) > 1200) cooldownEndsAt = target;
+        const ms = status.cooldownSeconds * 1000;
+        const target = Date.now() + ms;
+        if (Math.abs(target - cooldownEndsAt) > 1200) {
+          cooldownEndsAt = target;
+          cooldownTotalMs = Math.max(9000, ms);
+        }
       } else if (status.cooldownSeconds === 0 && (status.streamState === "Streaming" || status.streamState === 3)) {
         cooldownEndsAt = 0;
       }
@@ -2900,8 +3239,19 @@
       launcher.style.display = "none";
       waitingGate.style.display = "none";
       streamView.classList.add("active");
+      syncTouchOverlayVisibility?.();
       if (!alreadyActive) {
-        wakeHud();
+        if (isCoarseTouchDevice() || shouldShowTouchOverlay()) {
+          clearTimeout(hudTimer);
+          hudEl.classList.add("hidden");
+          if (portraitHintEl) {
+            portraitHintEl.classList.add("show");
+            clearTimeout(portraitHintTimer);
+            portraitHintTimer = setTimeout(() => portraitHintEl.classList.remove("show"), 2500);
+          }
+        } else {
+          wakeHud();
+        }
         renderer.resize();
         renderer.setRenderActive(true);
       }
@@ -2914,6 +3264,9 @@
     function leaveStreamView(shouldCloseDecoders = true) {
       gpuBoostPopover.classList.remove("open");
       if (document.pointerLockElement === canvas) document.exitPointerLock();
+      clearTouchInputs?.();
+      clearTimeout(portraitHintTimer);
+      portraitHintEl?.classList.remove("show");
       streamView.classList.remove("active");
       renderer.setRenderActive(false);
       if (isApproved) launcher.style.display = "block";
@@ -2921,6 +3274,7 @@
     }
 
     function wakeHud() {
+      if (isCoarseTouchDevice()) return;
       hudEl.classList.remove("hidden");
       clearTimeout(hudTimer);
       if (!gpuBoostPopover.classList.contains("open")) {
@@ -3084,7 +3438,7 @@
         videoBytesCounter += bytes.length - 10;
         const isKey = (bytes[1] & 0x01) !== 0;
         if (!videoDecoder || videoDecoder.state !== "configured" || !isApproved || spectatorPaused) return;
-        if (videoDecoder.decodeQueueSize > (frameGen.lowLatency ? 3 : 5) && !isKey) {
+        if (videoDecoder.decodeQueueSize > (frameGen.lowLatency ? 10 : 14) && !isKey) {
           awaitingKeyframe = true;
           requestKeyframe();
           return;
@@ -3190,6 +3544,532 @@
       };
     }
 
+    const KEY_PRESETS = {
+      gta5: {
+        cross: ["Space", "Enter"],
+        circle: ["KeyR", "Backspace"],
+        square: ["ShiftLeft", "ShiftRight"],
+        triangle: ["KeyF"],
+        dpadLeft: ["ArrowLeft", "KeyG"],
+        dpadRight: ["ArrowRight", "KeyE"],
+        dpadUp: ["ArrowUp"],
+        dpadDown: ["ArrowDown", "AltLeft"],
+        l1: ["Tab"],
+        r1: ["KeyQ"],
+        l3: ["ControlLeft"],
+        r3: ["KeyC"],
+        options: ["KeyM", "KeyO"],
+        create: ["KeyU"],
+        touchpad: ["KeyV"],
+        ps: ["KeyP"],
+        l2: ["Digit1"],
+        r2: ["Digit3"],
+        legend: [
+          ["WASD", "Mover"],
+          ["Mouse", "Câmera"],
+          ["Clique Esq/Dir", "R2 / L2"],
+          ["Meio/C", "R3 (Olhar Trás)"],
+          ["Espaço", "✕ Pular"],
+          ["Shift", "□ Correr"],
+          ["F", "△ Veículo"],
+          ["R", "◯ Recarregar"],
+          ["Tab", "L1 Armas"],
+          ["Q", "R1 Cobertura"],
+          ["Ctrl", "L3 Agachar"],
+          ["E / G", "D-pad Dir/Esq"],
+          ["L-Alt", "D-pad ↓ Pers."],
+          ["V", "Touchpad Câm."],
+          ["M", "Mapa/Options"],
+        ],
+      },
+      classic: {
+        cross: ["Enter"],
+        circle: ["Backspace"],
+        square: ["Space"],
+        triangle: ["Tab"],
+        dpadLeft: ["ArrowLeft"],
+        dpadRight: ["ArrowRight"],
+        dpadUp: ["ArrowUp"],
+        dpadDown: ["ArrowDown"],
+        l1: ["KeyQ"],
+        r1: ["KeyE"],
+        l3: ["ShiftLeft"],
+        r3: ["KeyC"],
+        options: ["KeyO"],
+        create: ["KeyG"],
+        touchpad: ["KeyT"],
+        ps: ["KeyP"],
+        l2: ["Digit1"],
+        r2: ["Digit3"],
+        legend: [
+          ["WASD", "Esq."],
+          ["IJKL / Mouse", "Dir."],
+          ["Setas", "D-pad"],
+          ["Enter", "✕"],
+          ["Backspace", "◯"],
+          ["Espaço", "□"],
+          ["Tab", "△"],
+          ["Q / E", "L1 / R1"],
+          ["1 / 3", "L2 / R2"],
+          ["Shift / C", "L3 / R3"],
+          ["O / T / P", "Opt / Pad / PS"],
+        ],
+      },
+    };
+
+    const touchState = {
+      buttons: 0,
+      l2: false,
+      r2: false,
+      lx: 0,
+      ly: 0,
+      rx: 0,
+      ry: 0,
+      lookAccumX: 0,
+      lookAccumY: 0,
+      lastLookMoveMs: 0,
+      leftStickTouchId: null,
+      leftStickOrigin: { cx: 0, cy: 0 },
+      rightStickTouchId: null,
+      lookTouchId: null,
+      lookPrev: { x: 0, y: 0 },
+      mouseStickLDown: false,
+      mouseStickRDown: false,
+      btnTouches: new Map(),
+      btnPointers: new Map(),
+    };
+
+    function isCoarseTouchDevice() {
+      return window.matchMedia?.("(pointer: coarse)")?.matches || (navigator.maxTouchPoints || 0) > 0;
+    }
+
+    function shouldShowTouchOverlay() {
+      if (!streamView.classList.contains("active") || !isController()) return false;
+      if (touchMode === "on") return true;
+      if (touchMode === "off") return false;
+      return isCoarseTouchDevice();
+    }
+
+    function syncTouchOverlayVisibility() {
+      const enabled = shouldShowTouchOverlay();
+      touchOverlayEl.classList.toggle("enabled", enabled);
+      if (mobileTopBarEl) {
+        mobileTopBarEl.classList.toggle("visible", enabled || isCoarseTouchDevice());
+      }
+      const touchLabel = touchMode === "auto" ? "Touch: Auto" : (touchMode === "on" ? "Touch: ON" : "Touch: OFF");
+      touchToggleBtn.textContent = touchLabel;
+      touchToggleBtn.classList.toggle("active", enabled || touchMode === "on");
+      lobbyTouchModeBtn.textContent = touchMode === "auto" ? "Touch Celular: Auto" : (touchMode === "on" ? "Touch Celular: ON" : "Touch Celular: OFF");
+      lobbyTouchModeBtn.classList.toggle("active", touchMode === "on");
+    }
+
+    function resetLeftStickVisual() {
+      touchStickLEl.classList.remove("active");
+      touchStickLEl.style.left = "";
+      touchStickLEl.style.top = "";
+      touchStickLEl.style.bottom = "";
+      const knobL = touchStickLEl.querySelector(".touch-stick-knob");
+      if (knobL) knobL.style.transform = "translate3d(0, 0, 0)";
+    }
+
+    function clearTouchInputs() {
+      touchState.buttons = 0;
+      touchState.l2 = false;
+      touchState.r2 = false;
+      touchState.lx = 0;
+      touchState.ly = 0;
+      touchState.rx = 0;
+      touchState.ry = 0;
+      touchState.lookAccumX = 0;
+      touchState.lookAccumY = 0;
+      touchState.lastLookMoveMs = 0;
+      smoothTouchCamX = 0;
+      smoothTouchCamY = 0;
+      touchState.leftStickTouchId = null;
+      touchState.rightStickTouchId = null;
+      touchState.lookTouchId = null;
+      touchState.mouseStickLDown = false;
+      touchState.mouseStickRDown = false;
+      touchState.btnTouches.clear();
+      touchState.btnPointers.clear();
+      for (const el of streamView.querySelectorAll(".touch-btn.pressed")) {
+        el.classList.remove("pressed");
+      }
+      resetLeftStickVisual();
+      touchStickREl.classList.remove("active");
+      const knobR = touchStickREl.querySelector(".touch-stick-knob");
+      if (knobR) knobR.style.transform = "translate3d(0, 0, 0)";
+    }
+
+    function syncKbdPresetUi() {
+      const preset = KEY_PRESETS[activeKbdPreset] || KEY_PRESETS.gta5;
+      for (const btn of kbdPresetButtons) {
+        btn.classList.toggle("active", btn.dataset.kbdPreset === activeKbdPreset);
+      }
+      kbdPresetHudBtn.textContent = activeKbdPreset === "gta5" ? "Teclas: GTA V" : "Teclas: Padrão";
+      kbdPresetHudBtn.classList.toggle("active", activeKbdPreset === "gta5");
+      mouseSensSlider.value = String(Math.round(mouseSens * 100));
+      mouseSensVal.textContent = `${mouseSens.toFixed(1)}x`;
+      kbdLegendEl.innerHTML = preset.legend
+        .map(([k, d]) => `<span class="kbd-item"><kbd>${k}</kbd> ${d}</span>`)
+        .join("");
+    }
+
+    for (const btn of kbdPresetButtons) {
+      btn.addEventListener("click", () => {
+        activeKbdPreset = btn.dataset.kbdPreset === "classic" ? "classic" : "gta5";
+        localStorage.setItem("cord_kbd_preset", activeKbdPreset);
+        syncKbdPresetUi();
+      });
+    }
+
+    kbdPresetHudBtn.addEventListener("click", () => {
+      activeKbdPreset = activeKbdPreset === "gta5" ? "classic" : "gta5";
+      localStorage.setItem("cord_kbd_preset", activeKbdPreset);
+      syncKbdPresetUi();
+    });
+
+    mouseSensSlider.addEventListener("input", () => {
+      mouseSens = Math.max(0.2, Math.min(5.0, parseInt(mouseSensSlider.value, 10) / 100));
+      localStorage.setItem("cord_mouse_sens", mouseSens.toFixed(2));
+      mouseSensVal.textContent = `${mouseSens.toFixed(1)}x`;
+    });
+
+    function cycleTouchMode() {
+      touchMode = touchMode === "auto" ? "on" : (touchMode === "on" ? "off" : "auto");
+      localStorage.setItem("cord_touch_mode", touchMode);
+      if (touchMode === "off") clearTouchInputs();
+      syncTouchOverlayVisibility();
+    }
+
+    touchToggleBtn.addEventListener("click", cycleTouchMode);
+    lobbyTouchModeBtn.addEventListener("click", cycleTouchMode);
+
+    function clampLeftOrigin(cx, cy) {
+      const zr = touchLeftZoneEl.getBoundingClientRect();
+      const pad = 42;
+      const minX = zr.left + pad;
+      const maxX = Math.max(minX, zr.right - pad);
+      const minY = zr.top + pad;
+      const maxY = Math.max(minY, zr.bottom - pad);
+      return {
+        cx: Math.max(minX, Math.min(maxX, cx)),
+        cy: Math.max(minY, Math.min(maxY, cy)),
+      };
+    }
+
+    function positionLeftStickAt(cx, cy) {
+      const sr = touchOverlayEl.getBoundingClientRect();
+      const w = touchStickLEl.offsetWidth || 112;
+      const h = touchStickLEl.offsetHeight || 112;
+      touchStickLEl.style.left = `${(cx - sr.left - w / 2).toFixed(1)}px`;
+      touchStickLEl.style.top = `${(cy - sr.top - h / 2).toFixed(1)}px`;
+      touchStickLEl.style.bottom = "auto";
+    }
+
+    function updateFloatingLeftStick(clientX, clientY) {
+      const maxR = Math.max(28, (touchStickLEl.offsetWidth || 112) * 0.42);
+      const leashR = maxR * 1.35;
+      let dx = clientX - touchState.leftStickOrigin.cx;
+      let dy = clientY - touchState.leftStickOrigin.cy;
+      let dist = Math.hypot(dx, dy);
+      if (dist > leashR && dist > 0) {
+        const pull = dist - leashR;
+        const nx = touchState.leftStickOrigin.cx + (dx / dist) * pull;
+        const ny = touchState.leftStickOrigin.cy + (dy / dist) * pull;
+        touchState.leftStickOrigin = clampLeftOrigin(nx, ny);
+        positionLeftStickAt(touchState.leftStickOrigin.cx, touchState.leftStickOrigin.cy);
+        dx = clientX - touchState.leftStickOrigin.cx;
+        dy = clientY - touchState.leftStickOrigin.cy;
+        dist = Math.hypot(dx, dy);
+      }
+      if (dist > maxR && dist > 0) {
+        dx = (dx / dist) * maxR;
+        dy = (dy / dist) * maxR;
+      }
+      touchStickLEl.classList.add("active");
+      const knob = touchStickLEl.querySelector(".touch-stick-knob");
+      if (knob) knob.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
+      touchState.lx = dx / maxR;
+      touchState.ly = dy / maxR;
+      if (performance.now() - lastInputSendMs >= 8) inputTick();
+    }
+
+    function updateFixedStickR(clientX, clientY) {
+      const rect = touchStickREl.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const maxR = Math.max(24, rect.width * 0.42);
+      let dx = clientX - cx;
+      let dy = clientY - cy;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxR && dist > 0) {
+        dx = (dx / dist) * maxR;
+        dy = (dy / dist) * maxR;
+      }
+      touchStickREl.classList.add("active");
+      const knob = touchStickREl.querySelector(".touch-stick-knob");
+      if (knob) knob.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
+      touchState.rx = dx / maxR;
+      touchState.ry = dy / maxR;
+      if (performance.now() - lastInputSendMs >= 8) inputTick();
+    }
+
+    function recomputeTouchButtons() {
+      let mask = 0;
+      let l2 = false;
+      let r2 = false;
+      for (const el of streamView.querySelectorAll(".touch-btn")) {
+        el.classList.remove("pressed");
+      }
+      const addEl = (el) => {
+        el.classList.add("pressed");
+        if (el.dataset.trigger === "l2") l2 = true;
+        else if (el.dataset.trigger === "r2") r2 = true;
+        else if (el.dataset.btn !== undefined) mask |= 1 << parseInt(el.dataset.btn, 10);
+      };
+      for (const el of touchState.btnTouches.values()) addEl(el);
+      for (const el of touchState.btnPointers.values()) addEl(el);
+      touchState.buttons = mask;
+      touchState.l2 = l2;
+      touchState.r2 = r2;
+    }
+
+    function findHitTouchButton(x, y) {
+      const btns = streamView.querySelectorAll(".touch-btn[data-btn], .touch-btn[data-trigger]");
+      const pad = 8;
+      let best = null;
+      let bestDist = Infinity;
+      for (const el of btns) {
+        if (el.offsetParent === null) continue;
+        const r = el.getBoundingClientRect();
+        if (x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad) {
+          const cx = (r.left + r.right) / 2;
+          const cy = (r.top + r.bottom) / 2;
+          const d = Math.hypot(x - cx, y - cy);
+          if (d < bestDist) {
+            bestDist = d;
+            best = el;
+          }
+        }
+      }
+      return best;
+    }
+
+    function isInsideRect(x, y, el, margin = 0) {
+      if (!el || el.offsetParent === null) return false;
+      const r = el.getBoundingClientRect();
+      return x >= r.left - margin && x <= r.right + margin && y >= r.top - margin && y <= r.bottom + margin;
+    }
+
+    window.addEventListener("touchstart", (e) => {
+      if (!streamView.classList.contains("active") || !isController()) return;
+      if (gpuBoostPopover.classList.contains("open") || psUnlockModal.classList.contains("open")) return;
+      if (!hudEl.classList.contains("hidden") && isCoarseTouchDevice()) return;
+      if (!touchOverlayEl.classList.contains("enabled")) return;
+      if (portraitHintEl?.classList.contains("show")) {
+        clearTimeout(portraitHintTimer);
+        portraitHintEl.classList.remove("show");
+      }
+
+      let touchConsumed = false;
+      let btnChanged = false;
+      for (const t of e.changedTouches) {
+        const hitBtn = findHitTouchButton(t.clientX, t.clientY);
+        if (hitBtn) {
+          touchState.btnTouches.set(t.identifier, hitBtn);
+          navigator.vibrate?.(8);
+          btnChanged = true;
+          touchConsumed = true;
+          continue;
+        }
+        if (mobileMenuBtn && isInsideRect(t.clientX, t.clientY, mobileMenuBtn, 6)) continue;
+        if (mobileFsBtn && isInsideRect(t.clientX, t.clientY, mobileFsBtn, 6)) continue;
+
+        if (touchState.rightStickTouchId === null && isInsideRect(t.clientX, t.clientY, touchStickREl, 10)) {
+          touchState.rightStickTouchId = t.identifier;
+          updateFixedStickR(t.clientX, t.clientY);
+          touchConsumed = true;
+          continue;
+        }
+        if (touchState.leftStickTouchId === null && isInsideRect(t.clientX, t.clientY, touchLeftZoneEl, 0)) {
+          touchState.leftStickTouchId = t.identifier;
+          touchState.leftStickOrigin = clampLeftOrigin(t.clientX, t.clientY);
+          positionLeftStickAt(touchState.leftStickOrigin.cx, touchState.leftStickOrigin.cy);
+          updateFloatingLeftStick(t.clientX, t.clientY);
+          touchConsumed = true;
+          continue;
+        }
+        if (touchState.lookTouchId === null && isInsideRect(t.clientX, t.clientY, touchLookPadEl, 0)) {
+          touchState.lookTouchId = t.identifier;
+          touchState.lookPrev = { x: t.clientX, y: t.clientY };
+          touchConsumed = true;
+        }
+      }
+      if (touchConsumed) e.preventDefault();
+      if (btnChanged) {
+        recomputeTouchButtons();
+        inputTick();
+      }
+    }, { passive: false });
+
+    window.addEventListener("touchmove", (e) => {
+      if (!touchOverlayEl.classList.contains("enabled")) return;
+      let touchConsumed = false;
+      let btnChanged = false;
+      for (const t of e.changedTouches) {
+        if (t.identifier === touchState.leftStickTouchId) {
+          updateFloatingLeftStick(t.clientX, t.clientY);
+          touchConsumed = true;
+          continue;
+        }
+        if (t.identifier === touchState.rightStickTouchId) {
+          updateFixedStickR(t.clientX, t.clientY);
+          touchConsumed = true;
+          continue;
+        }
+        if (t.identifier === touchState.lookTouchId) {
+          const dx = t.clientX - touchState.lookPrev.x;
+          const dy = t.clientY - touchState.lookPrev.y;
+          touchState.lookPrev = { x: t.clientX, y: t.clientY };
+          touchState.lookAccumX += dx;
+          touchState.lookAccumY += dy;
+          touchState.lastLookMoveMs = performance.now();
+          if (touchState.lastLookMoveMs - lastInputSendMs >= 8) inputTick();
+          touchConsumed = true;
+          continue;
+        }
+        if (touchState.btnTouches.has(t.identifier)) {
+          const hovered = findHitTouchButton(t.clientX, t.clientY);
+          if (hovered && hovered !== touchState.btnTouches.get(t.identifier)) {
+            touchState.btnTouches.set(t.identifier, hovered);
+            btnChanged = true;
+          }
+          touchConsumed = true;
+        }
+      }
+      if (touchConsumed) e.preventDefault();
+      if (btnChanged) {
+        recomputeTouchButtons();
+        inputTick();
+      }
+    }, { passive: false });
+
+    const endWindowTouches = (e) => {
+      let btnChanged = false;
+      for (const t of e.changedTouches) {
+        if (t.identifier === touchState.leftStickTouchId) {
+          touchState.leftStickTouchId = null;
+          touchState.lx = 0;
+          touchState.ly = 0;
+          resetLeftStickVisual();
+          inputTick();
+        }
+        if (t.identifier === touchState.rightStickTouchId) {
+          touchState.rightStickTouchId = null;
+          touchState.rx = 0;
+          touchState.ry = 0;
+          touchStickREl.classList.remove("active");
+          const knobR = touchStickREl.querySelector(".touch-stick-knob");
+          if (knobR) knobR.style.transform = "translate3d(0, 0, 0)";
+          inputTick();
+        }
+        if (t.identifier === touchState.lookTouchId) {
+          touchState.lookTouchId = null;
+        }
+        if (touchState.btnTouches.delete(t.identifier)) {
+          btnChanged = true;
+        }
+      }
+      if (btnChanged) {
+        recomputeTouchButtons();
+        inputTick();
+      }
+    };
+    window.addEventListener("touchend", endWindowTouches, { passive: true });
+    window.addEventListener("touchcancel", endWindowTouches, { passive: true });
+
+    // Mouse fallback when testing "Touch: ON" on a desktop browser
+    touchLeftZoneEl.addEventListener("mousedown", (e) => {
+      if (e.button !== 0 || !touchOverlayEl.classList.contains("enabled")) return;
+      e.preventDefault();
+      touchState.mouseStickLDown = true;
+      touchState.leftStickOrigin = clampLeftOrigin(e.clientX, e.clientY);
+      positionLeftStickAt(touchState.leftStickOrigin.cx, touchState.leftStickOrigin.cy);
+      updateFloatingLeftStick(e.clientX, e.clientY);
+    });
+    touchStickREl.addEventListener("mousedown", (e) => {
+      if (e.button !== 0 || !touchOverlayEl.classList.contains("enabled")) return;
+      e.preventDefault();
+      touchState.mouseStickRDown = true;
+      updateFixedStickR(e.clientX, e.clientY);
+    });
+    for (const btn of streamView.querySelectorAll(".touch-btn[data-btn], .touch-btn[data-trigger]")) {
+      btn.addEventListener("mousedown", (e) => {
+        if (e.button !== 0 || !touchOverlayEl.classList.contains("enabled")) return;
+        e.preventDefault();
+        touchState.btnPointers.set("mouse", btn);
+        recomputeTouchButtons();
+        inputTick();
+      });
+    }
+    window.addEventListener("mousemove", (e) => {
+      if (touchState.mouseStickLDown) updateFloatingLeftStick(e.clientX, e.clientY);
+      if (touchState.mouseStickRDown) updateFixedStickR(e.clientX, e.clientY);
+    });
+    window.addEventListener("mouseup", () => {
+      let changed = false;
+      if (touchState.mouseStickLDown) {
+        touchState.mouseStickLDown = false;
+        touchState.lx = 0; touchState.ly = 0;
+        resetLeftStickVisual();
+        changed = true;
+      }
+      if (touchState.mouseStickRDown) {
+        touchState.mouseStickRDown = false;
+        touchState.rx = 0; touchState.ry = 0;
+        touchStickREl.classList.remove("active");
+        const knobR = touchStickREl.querySelector(".touch-stick-knob");
+        if (knobR) knobR.style.transform = "translate3d(0, 0, 0)";
+        changed = true;
+      }
+      if (touchState.btnPointers.delete("mouse")) {
+        recomputeTouchButtons();
+        changed = true;
+      }
+      if (changed) inputTick();
+    });
+
+    if (mobileMenuBtn) {
+      mobileMenuBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        gpuBoostPopover.classList.remove("open");
+        hudEl.classList.toggle("hidden");
+      });
+    }
+    if (hudCloseBtn) {
+      hudCloseBtn.addEventListener("click", () => {
+        gpuBoostPopover.classList.remove("open");
+        hudEl.classList.add("hidden");
+      });
+    }
+    if (mobileFsBtn) {
+      mobileFsBtn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        try {
+          if (!document.fullscreenElement) {
+            await streamView.requestFullscreen();
+            await screen.orientation?.lock?.("landscape").catch(() => {});
+          } else {
+            await document.exitFullscreen();
+          }
+        } catch {}
+      });
+    }
+
+    syncKbdPresetUi();
+    syncTouchOverlayVisibility();
+
     const pressedKeys = new Set();
     window.addEventListener("keydown", (e) => {
       if (streamView.classList.contains("active") && document.activeElement?.tagName !== "INPUT") {
@@ -3198,35 +4078,54 @@
           cycleFrameGenMode(true);
           return;
         }
-        if (["Space", "Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Backspace"].includes(e.code)) {
+        if (["Space", "Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Backspace", "AltLeft", "ControlLeft"].includes(e.code)) {
           e.preventDefault();
         }
       }
       if (document.activeElement?.tagName === "INPUT") return;
       if (!pressedKeys.has(e.code)) {
         pressedKeys.add(e.code);
-        if (frameGen.lowLatency) inputTick();
+        if (frameGen.lowLatency || activeKbdPreset === "gta5") inputTick();
       }
     });
     window.addEventListener("keyup", (e) => {
-      if (pressedKeys.delete(e.code) && frameGen.lowLatency) inputTick();
+      if (pressedKeys.delete(e.code)) inputTick();
     });
-    window.addEventListener("blur", () => { pressedKeys.clear(); mouseDownLeft = false; mouseDownRight = false; sendIdleInput(); });
+    window.addEventListener("pagehide", () => {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        sendIdleInput();
+        ws.close(1000, "pagehide");
+      }
+    });
+    window.addEventListener("blur", () => {
+      pressedKeys.clear();
+      mouseDownLeft = false;
+      mouseDownMiddle = false;
+      mouseDownRight = false;
+      clearTouchInputs();
+      sendIdleInput();
+    });
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) {
         pressedKeys.clear();
+        mouseDownLeft = false;
+        mouseDownMiddle = false;
+        mouseDownRight = false;
+        clearTouchInputs();
         sendIdleInput();
       }
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: "visibility", hidden: document.hidden }));
         if (!document.hidden && streamView.classList.contains("active")) {
           requestKeyframe();
+          renderer.redraw();
         }
       }
     });
 
     canvas.addEventListener("click", () => {
       gpuBoostPopover.classList.remove("open");
+      if (isCoarseTouchDevice()) hudEl.classList.add("hidden");
       if (mouseLookEnabled && isController() && document.pointerLockElement !== canvas) {
         canvas.requestPointerLock?.();
       }
@@ -3235,28 +4134,37 @@
       const locked = document.pointerLockElement === canvas;
       mouseStickBtn.classList.toggle("active", locked);
       mouseStickBtn.textContent = locked ? "Mouse: ON (Esc)" : (mouseLookEnabled ? "Mouse: clique na tela" : "Mouse: OFF");
-      if (!locked) { mouseVelX = 0; mouseVelY = 0; mouseDownLeft = false; mouseDownRight = false; }
+      if (!locked) {
+        mouseAccumX = 0; mouseAccumY = 0;
+        smoothMouseX = 0; smoothMouseY = 0;
+        lastMouseMoveMs = 0; lastCamSampleMs = 0;
+        mouseDownLeft = false; mouseDownMiddle = false; mouseDownRight = false;
+      }
     });
     window.addEventListener("mousemove", (e) => {
       if (document.pointerLockElement === canvas && isController()) {
-        mouseVelX = Math.max(-1, Math.min(1, mouseVelX + e.movementX * 0.045));
-        mouseVelY = Math.max(-1, Math.min(1, mouseVelY + e.movementY * 0.045));
-        if (frameGen.lowLatency) inputTick();
-      } else {
+        mouseAccumX += e.movementX;
+        mouseAccumY += e.movementY;
+        const now = performance.now();
+        lastMouseMoveMs = now;
+        if (now - lastInputSendMs >= 8) inputTick();
+      } else if (!isCoarseTouchDevice() && !shouldShowTouchOverlay() && (Math.abs(e.movementX) > 1 || Math.abs(e.movementY) > 1)) {
         wakeHud();
       }
     });
     window.addEventListener("mousedown", (e) => {
       if (document.pointerLockElement === canvas && isController()) {
         if (e.button === 0) mouseDownRight = true;
+        if (e.button === 1) { e.preventDefault(); mouseDownMiddle = true; }
         if (e.button === 2) mouseDownLeft = true;
-        if (frameGen.lowLatency) inputTick();
+        inputTick();
       }
     });
     window.addEventListener("mouseup", (e) => {
       if (e.button === 0) mouseDownRight = false;
+      if (e.button === 1) mouseDownMiddle = false;
       if (e.button === 2) mouseDownLeft = false;
-      if (frameGen.lowLatency) inputTick();
+      inputTick();
     });
     canvas.addEventListener("contextmenu", (e) => { if (document.pointerLockElement === canvas) e.preventDefault(); });
 
@@ -3273,9 +4181,10 @@
     function updateGamepadLabel() {
       const pads = navigator.getGamepads ? navigator.getGamepads() : [];
       const active = Array.from(pads).find(Boolean);
+      hasConnectedGamepad = Boolean(active);
       gamepadStatusEl.textContent = active
         ? `Controle detectado: ${active.id}`
-        : "Nenhum controle detectado ainda. Conecte um controle USB/Bluetooth e aperte qualquer botão.";
+        : "Nenhum controle detectado ainda. Conecte um controle USB/Bluetooth ou use teclado/mouse/touch.";
     }
     window.addEventListener("gamepadconnected", updateGamepadLabel);
     window.addEventListener("gamepaddisconnected", updateGamepadLabel);
@@ -3284,9 +4193,23 @@
       if (Math.abs(v) < 0.06) return 0;
       return Math.max(-32768, Math.min(32767, Math.round(v * 32767)));
     }
+    function liftRadialDeadzone(x, y) {
+      const mag = Math.hypot(x, y);
+      if (mag <= 0.015) return [0, 0];
+      const clamped = Math.min(1, mag);
+      const lifted = Math.min(1, 0.18 + 0.82 * Math.pow(clamped, 0.78));
+      const scale = lifted / mag;
+      return [Math.max(-1, Math.min(1, x * scale)), Math.max(-1, Math.min(1, y * scale))];
+    }
     function axisFromKeys(neg, pos) {
       if (neg === pos) return 0;
       return neg ? -32768 : 32767;
+    }
+    function anyKeyDown(codes) {
+      for (let i = 0; i < codes.length; i++) {
+        if (pressedKeys.has(codes[i])) return true;
+      }
+      return false;
     }
 
     const inputBuf = new Uint8Array(15);
@@ -3296,61 +4219,114 @@
       const buf = inputBuf;
       const view = inputView;
       buf[0] = 0x10;
+      const preset = KEY_PRESETS[activeKbdPreset] || KEY_PRESETS.gta5;
 
-      let buttons = 0;
-      if (pressedKeys.has("Enter")) buttons |= 1 << 0;
-      if (pressedKeys.has("Backspace")) buttons |= 1 << 1;
-      if (pressedKeys.has("Space")) buttons |= 1 << 2;
-      if (pressedKeys.has("Tab")) buttons |= 1 << 3;
-      if (pressedKeys.has("ArrowLeft")) buttons |= 1 << 4;
-      if (pressedKeys.has("ArrowRight")) buttons |= 1 << 5;
-      if (pressedKeys.has("ArrowUp")) buttons |= 1 << 6;
-      if (pressedKeys.has("ArrowDown")) buttons |= 1 << 7;
-      if (pressedKeys.has("KeyQ")) buttons |= 1 << 8;
-      if (pressedKeys.has("KeyE")) buttons |= 1 << 9;
-      if (pressedKeys.has("KeyO")) buttons |= 1 << 12;
-      if (pressedKeys.has("KeyT")) buttons |= 1 << 14;
-      if (pressedKeys.has("KeyP") || performance.now() < psPulseUntil) buttons |= 1 << 15;
+      let buttons = touchState.buttons;
+      if (anyKeyDown(preset.cross)) buttons |= 1 << 0;
+      if (anyKeyDown(preset.circle)) buttons |= 1 << 1;
+      if (anyKeyDown(preset.square)) buttons |= 1 << 2;
+      if (anyKeyDown(preset.triangle)) buttons |= 1 << 3;
+      if (anyKeyDown(preset.dpadLeft)) buttons |= 1 << 4;
+      if (anyKeyDown(preset.dpadRight)) buttons |= 1 << 5;
+      if (anyKeyDown(preset.dpadUp)) buttons |= 1 << 6;
+      if (anyKeyDown(preset.dpadDown)) buttons |= 1 << 7;
+      if (anyKeyDown(preset.l1)) buttons |= 1 << 8;
+      if (anyKeyDown(preset.r1)) buttons |= 1 << 9;
+      if (anyKeyDown(preset.l3)) buttons |= 1 << 10;
+      if (anyKeyDown(preset.r3) || mouseDownMiddle) buttons |= 1 << 11;
+      if (anyKeyDown(preset.options)) buttons |= 1 << 12;
+      if (anyKeyDown(preset.create)) buttons |= 1 << 13;
+      if (anyKeyDown(preset.touchpad)) buttons |= 1 << 14;
+      if (anyKeyDown(preset.ps) || performance.now() < psPulseUntil) buttons |= 1 << 15;
 
-      let l2 = (pressedKeys.has("Digit1") || mouseDownLeft) ? 255 : 0;
-      let r2 = (pressedKeys.has("Digit3") || mouseDownRight) ? 255 : 0;
+      let l2 = (anyKeyDown(preset.l2) || mouseDownLeft || touchState.l2) ? 255 : 0;
+      let r2 = (anyKeyDown(preset.r2) || mouseDownRight || touchState.r2) ? 255 : 0;
       let lx = axisFromKeys(pressedKeys.has("KeyA"), pressedKeys.has("KeyD"));
       let ly = axisFromKeys(pressedKeys.has("KeyW"), pressedKeys.has("KeyS"));
       let rx = axisFromKeys(pressedKeys.has("KeyJ"), pressedKeys.has("KeyL"));
       let ry = axisFromKeys(pressedKeys.has("KeyI"), pressedKeys.has("KeyK"));
 
-      if (rx === 0 && Math.abs(mouseVelX) > 0.02) rx = axisFromFloat(mouseVelX);
-      if (ry === 0 && Math.abs(mouseVelY) > 0.02) ry = axisFromFloat(mouseVelY);
-      mouseVelX *= 0.45;
-      mouseVelY *= 0.45;
+      if (lx === 0 && Math.abs(touchState.lx) > 0.06) lx = axisFromFloat(touchState.lx);
+      if (ly === 0 && Math.abs(touchState.ly) > 0.06) ly = axisFromFloat(touchState.ly);
+      if (rx === 0 && Math.abs(touchState.rx) > 0.06) rx = axisFromFloat(touchState.rx);
+      if (ry === 0 && Math.abs(touchState.ry) > 0.06) ry = axisFromFloat(touchState.ry);
 
-      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-      const pad = Array.from(pads).find(Boolean);
-      if (pad) {
-        const b = pad.buttons;
-        if (b[0]?.pressed) buttons |= 1 << 0;
-        if (b[1]?.pressed) buttons |= 1 << 1;
-        if (b[2]?.pressed) buttons |= 1 << 2;
-        if (b[3]?.pressed) buttons |= 1 << 3;
-        if (b[14]?.pressed) buttons |= 1 << 4;
-        if (b[15]?.pressed) buttons |= 1 << 5;
-        if (b[12]?.pressed) buttons |= 1 << 6;
-        if (b[13]?.pressed) buttons |= 1 << 7;
-        if (b[4]?.pressed) buttons |= 1 << 8;
-        if (b[5]?.pressed) buttons |= 1 << 9;
-        if (b[10]?.pressed) buttons |= 1 << 10;
-        if (b[11]?.pressed) buttons |= 1 << 11;
-        if (b[9]?.pressed) buttons |= 1 << 12;
-        if (b[8]?.pressed) buttons |= 1 << 13;
-        if (b[17]?.pressed) buttons |= 1 << 14;
-        if (b[16]?.pressed) buttons |= 1 << 15;
+      const now = performance.now();
+      const dt = lastCamSampleMs === 0 ? 0.004 : Math.max(0.002, Math.min(0.050, (now - lastCamSampleMs) / 1000));
+      lastCamSampleMs = now;
 
-        l2 = Math.max(l2, Math.round((b[6]?.value || 0) * 255));
-        r2 = Math.max(r2, Math.round((b[7]?.value || 0) * 255));
-        if (lx === 0) lx = axisFromFloat(pad.axes[0] || 0);
-        if (ly === 0) ly = axisFromFloat(pad.axes[1] || 0);
-        if (rx === 0) rx = axisFromFloat(pad.axes[2] || 0);
-        if (ry === 0) ry = axisFromFloat(pad.axes[3] || 0);
+      const mAx = mouseAccumX, mAy = mouseAccumY;
+      mouseAccumX = 0; mouseAccumY = 0;
+      if (mAx !== 0 || mAy !== 0) {
+        const gain = 0.0026 * mouseSens;
+        const tx = Math.max(-1, Math.min(1, (mAx / dt) * gain));
+        const ty = Math.max(-1, Math.min(1, (mAy / dt) * gain));
+        const alpha = 1 - Math.exp(-dt / 0.012);
+        smoothMouseX += (tx - smoothMouseX) * alpha;
+        smoothMouseY += (ty - smoothMouseY) * alpha;
+      } else if (lastMouseMoveMs === 0 || (now - lastMouseMoveMs) > 12) {
+        const decay = Math.exp(-dt / 0.008);
+        smoothMouseX *= decay;
+        smoothMouseY *= decay;
+        if (Math.abs(smoothMouseX) < 0.01) smoothMouseX = 0;
+        if (Math.abs(smoothMouseY) < 0.01) smoothMouseY = 0;
+      }
+
+      const tAx = touchState.lookAccumX, tAy = touchState.lookAccumY;
+      touchState.lookAccumX = 0; touchState.lookAccumY = 0;
+      if (tAx !== 0 || tAy !== 0) {
+        const tGain = 0.0034 * mouseSens;
+        const tx = Math.max(-1, Math.min(1, (tAx / dt) * tGain));
+        const ty = Math.max(-1, Math.min(1, (tAy / dt) * tGain));
+        const alpha = 1 - Math.exp(-dt / 0.012);
+        smoothTouchCamX += (tx - smoothTouchCamX) * alpha;
+        smoothTouchCamY += (ty - smoothTouchCamY) * alpha;
+      } else if (touchState.lastLookMoveMs === 0 || (now - touchState.lastLookMoveMs) > 12) {
+        const decay = Math.exp(-dt / 0.008);
+        smoothTouchCamX *= decay;
+        smoothTouchCamY *= decay;
+        if (Math.abs(smoothTouchCamX) < 0.01) smoothTouchCamX = 0;
+        if (Math.abs(smoothTouchCamY) < 0.01) smoothTouchCamY = 0;
+      }
+
+      const useMouse = Math.hypot(smoothMouseX, smoothMouseY) >= Math.hypot(smoothTouchCamX, smoothTouchCamY);
+      const camX = useMouse ? smoothMouseX : smoothTouchCamX;
+      const camY = useMouse ? smoothMouseY : smoothTouchCamY;
+      if (rx === 0 && ry === 0) {
+        const [liftedX, liftedY] = liftRadialDeadzone(camX, camY);
+        if (liftedX !== 0) rx = axisFromFloat(liftedX);
+        if (liftedY !== 0) ry = axisFromFloat(liftedY);
+      }
+
+      if (hasConnectedGamepad) {
+        const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+        const pad = Array.from(pads).find(Boolean);
+        if (pad) {
+          const b = pad.buttons;
+          if (b[0]?.pressed) buttons |= 1 << 0;
+          if (b[1]?.pressed) buttons |= 1 << 1;
+          if (b[2]?.pressed) buttons |= 1 << 2;
+          if (b[3]?.pressed) buttons |= 1 << 3;
+          if (b[14]?.pressed) buttons |= 1 << 4;
+          if (b[15]?.pressed) buttons |= 1 << 5;
+          if (b[12]?.pressed) buttons |= 1 << 6;
+          if (b[13]?.pressed) buttons |= 1 << 7;
+          if (b[4]?.pressed) buttons |= 1 << 8;
+          if (b[5]?.pressed) buttons |= 1 << 9;
+          if (b[10]?.pressed) buttons |= 1 << 10;
+          if (b[11]?.pressed) buttons |= 1 << 11;
+          if (b[9]?.pressed) buttons |= 1 << 12;
+          if (b[8]?.pressed) buttons |= 1 << 13;
+          if (b[17]?.pressed) buttons |= 1 << 14;
+          if (b[16]?.pressed) buttons |= 1 << 15;
+
+          l2 = Math.max(l2, Math.round((b[6]?.value || 0) * 255));
+          r2 = Math.max(r2, Math.round((b[7]?.value || 0) * 255));
+          if (lx === 0) lx = axisFromFloat(pad.axes[0] || 0);
+          if (ly === 0) ly = axisFromFloat(pad.axes[1] || 0);
+          if (rx === 0) rx = axisFromFloat(pad.axes[2] || 0);
+          if (ry === 0) ry = axisFromFloat(pad.axes[3] || 0);
+        }
       }
 
       view.setUint32(1, buttons, true);
@@ -3365,42 +4341,41 @@
 
     function sendIdleInput() {
       if (ws && ws.readyState === WebSocket.OPEN && isController()) {
-        const idle = new Uint8Array(15);
-        idle[0] = 0x10;
-        ws.send(idle);
-        lastSentInput = idle;
+        ws.send(idleInputBuf);
+        lastSentInput.set(idleInputBuf);
       }
     }
 
     function inputTick() {
-      if (ws && ws.readyState === WebSocket.OPEN && streamView.classList.contains("active") && isController()) {
-        const now = performance.now();
-        const encoded = encodeControllerState();
-        const view = inputView;
-        const hasActiveInput = view.getUint32(1, true) !== 0
-          || encoded[5] > 0 || encoded[6] > 0
-          || view.getInt16(7, true) !== 0 || view.getInt16(9, true) !== 0
-          || view.getInt16(11, true) !== 0 || view.getInt16(13, true) !== 0;
+      if (!(ws && ws.readyState === WebSocket.OPEN && streamView.classList.contains("active") && isController())) {
+        return;
+      }
+      const now = performance.now();
+      const encoded = encodeControllerState();
+      const view = inputView;
+      const hasActiveInput = view.getUint32(1, true) !== 0
+        || encoded[5] > 0 || encoded[6] > 0
+        || view.getInt16(7, true) !== 0 || view.getInt16(9, true) !== 0
+        || view.getInt16(11, true) !== 0 || view.getInt16(13, true) !== 0;
 
-        if (hasActiveInput) {
-          const idleLong = lastNonIdleInputMs > 0 && (now - lastNonIdleInputMs) >= 4000;
-          const starved = lastReportedMbps < 2.5 || lastReportedFps < 25;
-          if ((idleLong || starved) && (now - lastResumeKeyframeMs) >= 2000) {
-            lastResumeKeyframeMs = now;
-            requestKeyframe();
-          }
-          lastNonIdleInputMs = now;
+      if (hasActiveInput) {
+        const idleLong = lastNonIdleInputMs > 0 && (now - lastNonIdleInputMs) >= 4000;
+        const starved = lastReportedMbps < 2.5 || lastReportedFps < 25;
+        if ((idleLong || starved) && (now - lastResumeKeyframeMs) >= 2000) {
+          lastResumeKeyframeMs = now;
+          requestKeyframe();
         }
+        lastNonIdleInputMs = now;
+      }
 
-        let changed = false;
-        for (let i = 0; i < 15; i++) {
-          if (encoded[i] !== lastSentInput[i]) { changed = true; break; }
-        }
-        if (changed || now - lastInputSendMs >= 100) {
-          ws.send(encoded);
-          lastSentInput.set(encoded);
-          lastInputSendMs = now;
-        }
+      let changed = false;
+      for (let i = 0; i < 15; i++) {
+        if (encoded[i] !== lastSentInput[i]) { changed = true; break; }
+      }
+      if (changed || now - lastInputSendMs >= 100) {
+        ws.send(encoded);
+        lastSentInput.set(encoded);
+        lastInputSendMs = now;
       }
     }
 
@@ -3551,7 +4526,6 @@
     stopBtn.addEventListener("click", () => requestEndPs5Session(stopBtn, "Encerrar PS5"));
     endSessionLobbyBtn.addEventListener("click", () => requestEndPs5Session(endSessionLobbyBtn, "Encerrar sessão do PS5 (trocar qualidade)"));
 
-    streamView.addEventListener("touchstart", wakeHud, { passive: true });
     streamView.addEventListener("pointerdown", () => {
       if (!audioCtx) ensureAudioStarted().catch(() => {});
     });
@@ -3589,8 +4563,13 @@
       lastReportedMbps = mbps;
       lastReportedFps = decodedFpsCounter;
       renderer.setDecodedFps(decodedFpsCounter);
-      cornerFpsEl.textContent = String(fpsCounter);
+      const shownFps = fpsCounter;
+      cornerFpsEl.textContent = String(shownFps);
       cornerMbpsEl.textContent = mbps.toFixed(1);
+      if (hudMobileStatsEl) {
+        const msText = lastRttMs >= 0 ? `${lastRttMs} ms` : "— ms";
+        hudMobileStatsEl.textContent = `${msText} · ${shownFps} fps · ${mbps.toFixed(1)} Mbps`;
+      }
       fpsCounter = 0;
       decodedFpsCounter = 0;
       videoBytesCounter = 0;

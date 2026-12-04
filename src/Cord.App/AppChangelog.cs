@@ -8,6 +8,15 @@ internal static class AppChangelog
     public static IReadOnlyList<PatchEntry> Entries { get; } =
     [
         new(
+            "v0.1.10",
+            "26/11/2026 18:55",
+            "GTA V (PC) Keyboard + Mouse Mapping & Mobile Touch Controller",
+            [
+                "Added one-click GTA V (PC) keyboard & mouse preset in desktop Settings (L-Shift X, R O, Space [], F /\\, Tab L1, Q R1, L-Ctrl L3, C R3, E/G/L-Alt D-pad, M Map/Options, V Camera/Touchpad, plus Middle Mouse R3 and deadzone-lifted mouse aim).",
+                "Upgraded the browser Web Share client with GTA V (PC) as default preset alongside Classic Cord, configurable mouse sensitivity slider, and middle-click R3.",
+                "Added a full multi-touch Mobile DualSense controller overlay in Web Share (virtual left/right sticks, free-swipe touch camera pad, D-pad, Face buttons, L1/L2/R1/R2 triggers, and Touchpad/PS/Options/Share bar).",
+            ]),
+        new(
             "v0.1.9",
             "26/11/2026 17:35",
             "Quick-Start Guide, Live GitHub Patch Notes & Auto-Update",

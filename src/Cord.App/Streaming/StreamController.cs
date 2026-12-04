@@ -50,7 +50,7 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
     private readonly HapticsOutput _haptics;
     private readonly ConsoleWebShare? _webShare;
     private readonly string? _hostId;
-    private readonly PooledFrameQueue _frames = new(capacity: 4);
+    private readonly PooledFrameQueue _frames = new(capacity: 16);
     private readonly PooledFrameQueue _sideChannelFrames = new(capacity: 8);
     private readonly LatencyTracker _latency = new();
     private readonly CancellationTokenSource _stop = new();
@@ -303,7 +303,13 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
 
         var headerArray = streamHeader?.ToArray();
         // Wake the video decoder first with zero extra CPU work on the UDP receive thread.
-        _frames.EnqueueCopy(frame.Span, headerArray);
+        if (!_frames.EnqueueCopy(frame.Span, headerArray))
+        {
+            _frames.Clear();
+            if (_session is { } active)
+                _ = active.Stream.RequestKeyFrameAsync();
+        }
+
         _sideChannelFrames.EnqueueCopy(frame.Span, headerArray);
     }
 
@@ -354,10 +360,14 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
     {
         try
         {
+            var detachedWeb = false;
             if (_webShare is not null && _hostId is not null && string.Equals(_webShare.HostId, _hostId, StringComparison.OrdinalIgnoreCase))
             {
                 if (await _webShare.DetachWebOwnedSessionForLocalPlayAsync())
-                    await Task.Delay(500, _stop.Token);
+                {
+                    detachedWeb = true;
+                    await Task.Delay(TimeSpan.FromSeconds(1), _stop.Token);
+                }
                 if (!AudioOnly)
                 {
                     _webShare.AttachLocalStream(
@@ -372,8 +382,23 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
                 }
             }
 
-            _session = await RemotePlaySession.ConnectAsync(
-                tables, address, console.ToCredentials(), options, this, RequestPasscodeAsync, _stop.Token);
+            var credentials = console.ToCredentials();
+            const int maxInUseAttempts = 6;
+            for (var attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    _session = await RemotePlaySession.ConnectAsync(
+                        tables, address, credentials, options, this, RequestPasscodeAsync, _stop.Token);
+                    break;
+                }
+                catch (RemotePlayException e) when (detachedWeb && e.Error == RemotePlayError.InUse && attempt < maxInUseAttempts)
+                {
+                    Message = $"Waiting for PS5 to release previous session ({attempt}/6)...";
+                    await Task.Delay(TimeSpan.FromSeconds(2), _stop.Token);
+                }
+            }
+
             State = StreamState.Streaming;
             Message = null;
             var reason = await _session.WaitForEndAsync();

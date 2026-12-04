@@ -20,7 +20,7 @@ the console's network relays the traffic.
 | Window, input, audio output | SDL3 (Hexa.NET.SDL3) | One cross-platform layer for windowing, gamepads (DualSense included), audio. Native SDL3 ships with the package for Windows, Linux and macOS. |
 | UI | Dear ImGui (Hexa.NET.ImGui) with the SDL3 platform and D3D11 (Windows) / SDL_Renderer (Linux/macOS) backends, own theme and widgets, Inter and Lucide fonts embedded | The UI is a small launcher (setup, console cards, settings, PIN/passcode prompts). One window and one render loop for both UI and video. See [User interface](#user-interface). |
 | Video decoding | FFmpeg through FFmpeg.AutoGen, D3D11VA on Windows / VAAPI on Linux with software fallback | Only realistic option for H.264/HEVC with hardware decoding on both platforms. The build bundles an LGPL FFmpeg 9 (`build/Ffmpeg.targets`); `FfmpegLibrary` falls back to searching the usual install locations and accepts only libavcodec 63. |
-| Video presentation | Native Direct3D 11 `IDXGISwapChain2`/`3` (`FlipDiscard`, `BufferCount = 3`, `MaximumFrameLatency = 1`, `AllowTearing`/VRR) + HLSL compute/pixel pipeline on Windows; `SDL_Renderer` textures (NV12, IYUV, P010) on Linux/macOS | Windows: the decoder shares a multithread-protected `ID3D11Device`, keeping pictures on the GPU through direct NV12/P010 -> RGBA compute shaders, GPU optical flow Frame Generation (extrapolation and interpolation), and AMD FidelityFX CAS sharpening; triple-buffering avoids VSync starvation without extra latency. Elsewhere pictures are copied back to system memory and uploaded via SDL. The Web Share browser presenter uses WebGL2 with `preserveDrawingBuffer: true`, VBlank-aligned `requestAnimationFrame` ingestion under VSync, and GPU MAD + non-blocking `PIXEL_PACK_BUFFER` `fenceSync` cadence detection. |
+| Video presentation | Native Direct3D 11 `IDXGISwapChain2`/`3` (`FlipDiscard`, `BufferCount = 3`, `MaximumFrameLatency = 1`, `AllowTearing`/VRR) + HLSL compute/pixel pipeline on Windows; `SDL_Renderer` textures (NV12, IYUV, P010) on Linux/macOS | Windows: the decoder shares a multithread-protected `ID3D11Device`, keeping pictures on the GPU through bilinear NV12/P010 -> RGBA compute shaders (skipping luma-pyramid/MAD passes when Frame Generation is Off), GPU optical flow Frame Generation (extrapolation and interpolation), AMD FidelityFX CAS sharpening, and GPU Boost (deband, contrast, vibrance); triple-buffering avoids VSync starvation without extra latency. Elsewhere pictures are copied back to system memory and uploaded via SDL. The Web Share browser presenter uses WebGL2 with `preserveDrawingBuffer: false`, a 2-slot jitter queue synced to VBlank `requestAnimationFrame` when VSync is on (or direct decode-to-draw when off), a zero-branch passthrough shader when effects are off, and lazy optical flow FBOs + `PIXEL_PACK_BUFFER` `fenceSync` cadence detection when Frame Gen is enabled. |
 | Audio decoding | Concentus (managed Opus) | No native dependency; the console sends Opus. |
 | Crypto | `System.Security.Cryptography` (AES, HMAC-SHA256, SHA-256, secp256k1 ECDH) plus an own GHASH for the 16-byte-IV GMAC | Avoid native crypto dependencies. |
 | Protobuf | Google.Protobuf with an own `takion.proto` subset | Stream connection messages are protobuf (proto2). |
@@ -59,12 +59,12 @@ are defined by the lower layer.
   receives and DSCP EF (`0xB8`) QoS marking when permitted. Packets are verified, decrypted
   and reassembled on that thread.
 - Video: reassembled frames go through a bounded `ArrayPool<byte>`-backed queue
-  (`PooledFrameQueue`, capacity 4, drop-oldest) to a dedicated `AboveNormal`-priority
+  (`PooledFrameQueue`, capacity 16; on overflow the stale queue is cleared and an IDR keyframe is requested to prevent P/B-frame GOP smearing) to a dedicated `AboveNormal`-priority
   decoder thread registered with Windows MMCSS (`"Games"`), waking immediately on frame
-  arrival instead of waiting for VBlank. Replay buffering and WebShare forwarding run on a
-  separate background queue off the decode hot path. Decoded pictures are handed to the
+  arrival instead of waiting for VBlank. Replay buffering and WebShare forwarding run on
+  separate background queues off the decode and UDP receive hot paths. Decoded pictures are handed to the
   render thread, which always presents the newest one (and on Windows can synthesize
-  intermediate frames via GPU pyramidal Optical Flow and apply AMD FidelityFX CAS).
+  intermediate frames via GPU pyramidal Optical Flow and apply AMD FidelityFX CAS + GPU Boost).
 - Audio: decoded on the receive thread and pushed into an SDL audio stream; when more than
   80 ms are queued the queue is cleared to keep latency bounded.
 - Frame pacing: on Windows, `D3D11Host` presents through `FlipDiscard` with
@@ -106,7 +106,8 @@ technical options stay behind "Customize" and "Advanced".
   - **Pair**: sign in when needed, pick a discovered console, type the PIN. "Can't find your
     console?" searches a typed address and says what happened: still looking, found, already
     paired, or nothing answered within 6 s (with hints about the address, the VPN and sharing).
-  - **Settings**: quality presets (Performance 720p/H.264/10 Mbps, Balanced 1080p/HEVC/15 Mbps,
+  - `Ui/Settings`: quality presets, display toggles, account, consoles, keyboard controls (including a 1-click **GTA V (PC)** preset and mouse right-stick deadzone compensation), and advanced options.
+- Web Share (`Cord.WebShare/Assets/index.html`) mirrors the **GTA V (PC)** (with `Space` Jump / `Shift` Sprint) and **Classic Cord** keyboard/mouse presets (with smoothed frame-rate-independent mouse velocity + 2D radial deadzone compensation) and renders a mobile-first responsive UI + leashed floating multi-touch virtual DualSense controller overlay (global `TouchEvent` tracking, swipe camera pad, triggers, D-pad, face buttons, compact top pill bar, centered quick-menu modal, and portrait split layout) on phones and tablets. `ConsoleWebShare` clears completed session tasks so subsequent connects do not evict a finished session, applies a 9 s post-disconnect/eviction cooldown matching real PS5 teardown timing, and retries up to 8 times on transient `InUse` responses.
     Quality 1080p/HEVC/30 Mbps, all 60 fps) with custom values (360p to 1080p, since the console
     rejects higher resolutions), display toggles, account, consoles, keyboard controls and
     advanced options. Settings saved by versions that offered 1440p/2160p load as 1080p.

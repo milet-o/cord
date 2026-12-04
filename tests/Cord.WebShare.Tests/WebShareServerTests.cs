@@ -43,13 +43,24 @@ public sealed class WebShareServerTests
         Assert.Contains("adaptiveBitrate", html, StringComparison.Ordinal);
         Assert.Contains("leaveBtn", html, StringComparison.Ordinal);
         Assert.Contains("endSessionLobbyBtn", html, StringComparison.Ordinal);
-        Assert.Equal("v0.1.9", WebShareServer.AppVersion);
+        Assert.Equal("v0.1.10", WebShareServer.AppVersion);
         Assert.Contains(WebShareServer.AppVersion, html, StringComparison.Ordinal);
         Assert.DoesNotContain("{{CORD_VERSION}}", html, StringComparison.Ordinal);
-        Assert.Contains("preserveDrawingBuffer: true", html, StringComparison.Ordinal);
+        Assert.Contains("gta5", html, StringComparison.Ordinal);
+        Assert.Contains("touchOverlay", html, StringComparison.Ordinal);
+        Assert.Contains("touchLeftZone", html, StringComparison.Ordinal);
+        Assert.Contains("mobileMenuBtn", html, StringComparison.Ordinal);
+        Assert.Contains("touchStickL", html, StringComparison.Ordinal);
+        Assert.Contains("touchStickR", html, StringComparison.Ordinal);
+        Assert.Contains("touchLookPad", html, StringComparison.Ordinal);
+        Assert.Contains("mouseSensSlider", html, StringComparison.Ordinal);
+        Assert.Contains("touchToggleBtn", html, StringComparison.Ordinal);
+        Assert.Contains("preserveDrawingBuffer: false", html, StringComparison.Ordinal);
         Assert.DoesNotContain("desynchronized: true", html, StringComparison.Ordinal);
         Assert.DoesNotContain("getImageData", html, StringComparison.Ordinal);
         Assert.Contains("PIXEL_PACK_BUFFER", html, StringComparison.Ordinal);
+        Assert.Contains("frameQueue", html, StringComparison.Ordinal);
+        Assert.Contains("progPassthrough", html, StringComparison.Ordinal);
         Assert.Contains("uSplit30", html, StringComparison.Ordinal);
         Assert.Contains("visibility", html, StringComparison.Ordinal);
 
@@ -250,6 +261,31 @@ public sealed class WebShareServerTests
         await ws.SendAsync(Encoding.UTF8.GetBytes("""{"type":"ping","ts":42}"""), WebSocketMessageType.Text, true, CancellationToken.None);
         var pong = await ReceiveTextMatchingAsync(ws, "\"pong\"");
         Assert.Contains("\"ts\":42", pong, StringComparison.Ordinal);
+
+        // Burst > 24 delta frames and then deliver a fresh IDR keyframe; the client must receive the latest keyframe without wedging.
+        var largeDelta = new byte[4096];
+        largeDelta[3] = 1;
+        largeDelta[4] = 0x41;
+        for (var i = 0; i < 32; i++)
+            server.OnVideoFrame(largeDelta, null);
+
+        byte[] idrRecovered = [0x00, 0x00, 0x00, 0x01, 0x65, 0x99, 0x77];
+        server.OnVideoFrame(idrRecovered, null);
+
+        var sawRecoveredKeyframe = false;
+        for (var i = 0; i < 40; i++)
+        {
+            var packet = await ReceiveBinaryAsync(ws, WebMediaProtocol.VideoFrame);
+            if ((packet[1] & WebMediaProtocol.VideoFlagKeyframe) != 0
+                && packet[^1] == 0x77
+                && packet[^2] == 0x99)
+            {
+                sawRecoveredKeyframe = true;
+                break;
+            }
+        }
+
+        Assert.True(sawRecoveredKeyframe);
 
         await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", CancellationToken.None);
     }
