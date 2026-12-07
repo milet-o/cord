@@ -1182,6 +1182,8 @@
     let currentCodec = null;
     let currentConfigKey = null;
     let lastMediaConfig = null;
+    let lastVideoDecoderConfig = null;
+    let lastDecoderFlushMs = 0;
     let configureGen = 0;
     let stallSeconds = 0;
     let fpsCounter = 0;
@@ -1190,7 +1192,6 @@
     let lastRttMs = -1;
     let lastReportedMbps = 0;
     let lastReportedFps = 60;
-    let lastNonIdleInputMs = 0;
     let lastResumeKeyframeMs = 0;
     let hudTimer = null;
     let portraitHintTimer = null;
@@ -1248,8 +1249,8 @@
               this.w = (this.w + 1) % this.cap;
             }
             this.count = Math.min(this.cap, this.count + n);
-            if (this.count > 3840) {
-              const drop = this.count - 1440;
+            if (this.count > 2400) {
+              const drop = this.count - 960;
               this.r = (this.r + drop) % this.cap;
               this.count -= drop;
             }
@@ -1503,6 +1504,7 @@
               targetCanvas.height = srcH;
             }
           },
+          clearPendingFrames() {},
           clearFrame() {
             hasCurr = false;
             hasPrev = false;
@@ -2616,6 +2618,9 @@
             if (!frameGen.vsync || !rafHandle) renderToCanvas(0, 0);
           }
         },
+        clearPendingFrames() {
+          clearFrameQueue();
+        },
         clearFrame() {
           clearFrameQueue();
           for (let i = 0; i < 2; i++) {
@@ -2648,7 +2653,7 @@
           srcW = w; srcH = h;
 
           if (frameGen.vsync) {
-            if (frameQueue.length >= 2) closeVideoFrameSafe(frameQueue.shift());
+            while (frameQueue.length > 0) closeVideoFrameSafe(frameQueue.shift());
             frameQueue.push(frame);
             startRafIfNeeded();
             return false;
@@ -3332,6 +3337,7 @@
       }
       currentCodec = null;
       currentConfigKey = null;
+      lastVideoDecoderConfig = null;
       awaitingKeyframe = true;
       stallSeconds = 0;
       renderer.clearFrame();
@@ -3387,6 +3393,7 @@
             requestKeyframe();
           }
         });
+        lastVideoDecoderConfig = support.config;
         videoDecoder.configure(support.config);
         requestKeyframe();
       }
@@ -3430,6 +3437,23 @@
       if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "requestKeyframe" }));
     }
 
+    function flushVideoDecoderForFreshKeyframe() {
+      const now = performance.now();
+      if (now - lastDecoderFlushMs < 500) return;
+      lastDecoderFlushMs = now;
+      renderer.clearPendingFrames?.();
+      awaitingKeyframe = true;
+      if (videoDecoder && videoDecoder.state === "configured" && lastVideoDecoderConfig) {
+        try {
+          videoDecoder.reset();
+          videoDecoder.configure(lastVideoDecoderConfig);
+        } catch {
+          if (lastMediaConfig) configureMedia(lastMediaConfig);
+        }
+      }
+      requestKeyframe();
+    }
+
     function handleBinaryPacket(buf) {
       const bytes = new Uint8Array(buf);
       if (bytes.length < 3) return;
@@ -3438,9 +3462,8 @@
         videoBytesCounter += bytes.length - 10;
         const isKey = (bytes[1] & 0x01) !== 0;
         if (!videoDecoder || videoDecoder.state !== "configured" || !isApproved || spectatorPaused) return;
-        if (videoDecoder.decodeQueueSize > (frameGen.lowLatency ? 10 : 14) && !isKey) {
-          awaitingKeyframe = true;
-          requestKeyframe();
+        if (videoDecoder.decodeQueueSize > (frameGen.lowLatency ? 4 : 6) && !isKey) {
+          flushVideoDecoderForFreshKeyframe();
           return;
         }
         if (awaitingKeyframe) {
@@ -3452,8 +3475,7 @@
         try {
           videoDecoder.decode(new EncodedVideoChunk({ type: isKey ? "key" : "delta", timestamp: tsUs, data: bytes.subarray(10) }));
         } catch {
-          awaitingKeyframe = true;
-          requestKeyframe();
+          flushVideoDecoderForFreshKeyframe();
         }
       } else if (type === 0x02 && bytes.length > 10) {
         if (!audioDecoder || audioDecoder.state !== "configured" || audioMuted || !isApproved || spectatorPaused) return;
@@ -3519,7 +3541,7 @@
               configureMedia(msg);
             } else if (msg.type === "pong" && typeof msg.ts === "number") {
               const rtt = Math.max(1, Date.now() - msg.ts);
-              if (!document.hidden && rtt <= 5000) {
+              if (rtt <= 5000) {
                 lastRttMs = rtt;
                 cornerMsEl.textContent = String(rtt);
                 cornerMsDotEl.className = rtt <= 45 ? "ms-dot" : rtt <= 90 ? "ms-dot mid" : "ms-dot high";
@@ -4097,29 +4119,34 @@
         ws.close(1000, "pagehide");
       }
     });
-    window.addEventListener("blur", () => {
+    function clearInputsOnBlur() {
       pressedKeys.clear();
       mouseDownLeft = false;
       mouseDownMiddle = false;
       mouseDownRight = false;
       clearTouchInputs();
       sendIdleInput();
-    });
+    }
+
+    function onWindowActive() {
+      if (audioCtx && audioCtx.state === "suspended") {
+        audioCtx.resume().catch(() => {});
+      }
+      if (streamView.classList.contains("active")) {
+        if (videoDecoder && videoDecoder.state === "configured" && videoDecoder.decodeQueueSize > 2) {
+          flushVideoDecoderForFreshKeyframe();
+        }
+        renderer.redraw();
+      }
+    }
+
+    window.addEventListener("blur", clearInputsOnBlur);
+    window.addEventListener("focus", onWindowActive);
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) {
-        pressedKeys.clear();
-        mouseDownLeft = false;
-        mouseDownMiddle = false;
-        mouseDownRight = false;
-        clearTouchInputs();
-        sendIdleInput();
-      }
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: "visibility", hidden: document.hidden }));
-        if (!document.hidden && streamView.classList.contains("active")) {
-          requestKeyframe();
-          renderer.redraw();
-        }
+        clearInputsOnBlur();
+      } else {
+        onWindowActive();
       }
     });
 
@@ -4359,13 +4386,11 @@
         || view.getInt16(11, true) !== 0 || view.getInt16(13, true) !== 0;
 
       if (hasActiveInput) {
-        const idleLong = lastNonIdleInputMs > 0 && (now - lastNonIdleInputMs) >= 4000;
-        const starved = lastReportedMbps < 2.5 || lastReportedFps < 25;
-        if ((idleLong || starved) && (now - lastResumeKeyframeMs) >= 2000) {
+        const starved = videoBytesCounter > 0 && lastReportedFps < 10;
+        if (starved && (now - lastResumeKeyframeMs) >= 2000) {
           lastResumeKeyframeMs = now;
           requestKeyframe();
         }
-        lastNonIdleInputMs = now;
       }
 
       let changed = false;
@@ -4535,7 +4560,7 @@
 
     setInterval(updateCooldownUi, 250);
     setInterval(() => {
-      if (!document.hidden && ws && ws.readyState === WebSocket.OPEN && streamView.classList.contains("active") && isController() && latestStatus?.adaptiveBitrate) {
+      if (ws && ws.readyState === WebSocket.OPEN && streamView.classList.contains("active") && isController() && latestStatus?.adaptiveBitrate) {
         ws.send(JSON.stringify({
           type: "netStats",
           rttMs: lastRttMs,

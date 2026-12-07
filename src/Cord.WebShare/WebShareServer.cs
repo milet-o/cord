@@ -461,7 +461,7 @@ public sealed class WebShareServer : IAsyncDisposable
             if (!enqueued)
                 needsKeyFrame = true;
 
-            if (activeControllerId is not null && string.Equals(client.ClientId, activeControllerId, StringComparison.Ordinal) && !client.IsTabHidden)
+            if (activeControllerId is not null && string.Equals(client.ClientId, activeControllerId, StringComparison.Ordinal))
             {
                 if (!enqueued)
                 {
@@ -470,7 +470,7 @@ public sealed class WebShareServer : IAsyncDisposable
                 else
                 {
                     var depth = client.VideoQueueDepth;
-                    if (depth >= 12)
+                    if (depth >= 8)
                     {
                         var now = Environment.TickCount64;
                         var prev = Volatile.Read(ref _lastBackpressureSignalTicks);
@@ -1751,8 +1751,6 @@ public sealed class WebShareServer : IAsyncDisposable
 
         public bool PsButtonUnlocked { get; set; }
 
-        public volatile bool IsTabHidden;
-
         public int VideoQueueDepth => _video.Reader.Count;
 
         public void ResetKeyframeGate() => _awaitingKeyframe = true;
@@ -1986,7 +1984,7 @@ public sealed class WebShareServer : IAsyncDisposable
                         _server.TriggerKeyFrameRequest();
                         break;
                     case "netStats":
-                        if (!IsTabHidden && string.Equals(_server.ActiveControllerId, ClientId, StringComparison.Ordinal))
+                        if (string.Equals(_server.ActiveControllerId, ClientId, StringComparison.Ordinal))
                         {
                             var rttMs = root.TryGetProperty("rttMs", out var rttProp) && rttProp.TryGetInt32(out var r)
                                 ? Math.Clamp(r, -1, 10000)
@@ -1999,16 +1997,6 @@ public sealed class WebShareServer : IAsyncDisposable
 
                         break;
                     case "visibility":
-                        var hidden = root.TryGetProperty("hidden", out var hiddenProp) && hiddenProp.ValueKind == JsonValueKind.True;
-                        IsTabHidden = hidden;
-                        if (!hidden && string.Equals(_server.ActiveControllerId, ClientId, StringComparison.Ordinal))
-                        {
-                            _awaitingKeyframe = true;
-                            _server.SendCurrentConfigTo(this);
-                            _server.TriggerKeyFrameRequest();
-                            _server._callbacks.OnActiveControllerResumed();
-                        }
-
                         break;
                     case "wake":
                         if (string.Equals(_server.ActiveControllerId, ClientId, StringComparison.Ordinal))

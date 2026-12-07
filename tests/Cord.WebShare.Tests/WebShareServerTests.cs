@@ -62,7 +62,8 @@ public sealed class WebShareServerTests
         Assert.Contains("frameQueue", html, StringComparison.Ordinal);
         Assert.Contains("progPassthrough", html, StringComparison.Ordinal);
         Assert.Contains("uSplit30", html, StringComparison.Ordinal);
-        Assert.Contains("visibility", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("type: \"visibility\"", html, StringComparison.Ordinal);
+        Assert.Contains("flushVideoDecoderForFreshKeyframe", html, StringComparison.Ordinal);
 
         var logoBytes = await http.GetByteArrayAsync($"http://127.0.0.1:{server.Port}/logo.png?t={server.Token}");
         Assert.True(logoBytes.Length > 8);
@@ -170,6 +171,32 @@ public sealed class WebShareServerTests
         Assert.Equal(3, signal.DecodeQueueDepth);
 
         await wsSpectator.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", CancellationToken.None);
+        await wsController.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task VisibilityMessages_DoNotSuppressTelemetryOrTriggerExtraKeyframes()
+    {
+        var callbacks = new FakeCallbacks();
+        await using var server = new WebShareServer(callbacks, token: "vis-tok");
+        callbacks.Server = server;
+
+        using var wsController = new ClientWebSocket();
+        await wsController.ConnectAsync(new Uri($"ws://127.0.0.1:{server.Port}/ws?t={server.Token}"), CancellationToken.None);
+        await JoinAsync(wsController, "Player1");
+
+        var initialKeyframes = callbacks.KeyFrameRequests;
+        await wsController.SendAsync("""{"type":"visibility","hidden":true}"""u8.ToArray(), WebSocketMessageType.Text, true, CancellationToken.None);
+        await wsController.SendAsync("""{"type":"netStats","rttMs":42,"decodeQueue":1}"""u8.ToArray(), WebSocketMessageType.Text, true, CancellationToken.None);
+
+        var signal = await callbacks.WaitForNetworkSignalAsync();
+        Assert.Equal(42, signal.RttMs);
+        Assert.Equal(1, signal.DecodeQueueDepth);
+
+        await wsController.SendAsync("""{"type":"visibility","hidden":false}"""u8.ToArray(), WebSocketMessageType.Text, true, CancellationToken.None);
+        await Task.Delay(80);
+        Assert.Equal(initialKeyframes, callbacks.KeyFrameRequests);
+
         await wsController.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", CancellationToken.None);
     }
 
